@@ -54,7 +54,7 @@ def serving():
 
 
 with tempfile.TemporaryDirectory() as tmp:
-    env = {**os.environ, "LD_PRELOAD": LIB, "RECLAIM_SOCKET_DIR": tmp, "BURSTD_PORT": "18080"}
+    env = {**os.environ, "LD_PRELOAD": LIB, "RECLAIM_SOCKET_DIR": tmp, "BURSTD_LISTEN_PORT": "18080"}
     p = subprocess.Popen([BURSTD], env=env)
     try:
         sock = pathlib.Path(tmp, f"{p.pid}.sock")

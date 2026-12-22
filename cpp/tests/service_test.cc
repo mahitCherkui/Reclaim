@@ -131,6 +131,9 @@ TEST_F(ServiceTest, WatchReportsACrossingAtOnceAndLimitsWatchers) {
   v1::PressureEvent e;
   ASSERT_TRUE(reader->Read(&e));
   EXPECT_FALSE(e.above_watermark());
+  EXPECT_TRUE(e.has_heap());
+  EXPECT_EQ(e.reclaimable_bytes(), 3U * 65536);
+  EXPECT_EQ(e.inactive_file_bytes(), 4096U);
 
   grpc::ClientContext ctx2;
   const auto second = stub_->WatchPressure(&ctx2, req);

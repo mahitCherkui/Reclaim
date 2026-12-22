@@ -66,6 +66,9 @@ int Serve() {
   reclaim::agent::ServiceOptions options;
   options.socket_dir = Env("RECLAIM_SOCKET_DIR", options.socket_dir);
   options.min_purge_interval = std::chrono::milliseconds(std::stoul(Env("RECLAIM_MIN_PURGE_INTERVAL_MS", "5000")));
+  if (!Env("RECLAIM_TLS_DIR", "").empty()) {
+    options.required_client = Env("RECLAIM_CLIENT_NAME", "reclaim-operator");
+  }
   reclaim::agent::AgentService service(options);
 
   const std::string address = Env("RECLAIM_LISTEN", "0.0.0.0:9443");

@@ -55,6 +55,8 @@ class ProcessSet {
 
   std::optional<wire::Usage> Usage();
   std::optional<CombinedStats> Stats();
+  // Like Stats, but returns nullopt at once if a purge or another reading is running.
+  std::optional<CombinedStats> TryStats();
   // Purges every process. nullopt if none could be purged.
   std::optional<wire::Purged> Purge();
 
@@ -65,6 +67,7 @@ class ProcessSet {
   };
   // Adds connections for new sockets and drops those whose socket is gone.
   void Refresh(Pool& pool) const;
+  std::optional<CombinedStats> StatsLocked();
 
   std::string dir_;
   Pool fast_;  // usage

@@ -16,8 +16,20 @@ grpc::Status NoProcess() {
 
 }  // namespace
 
-grpc::Status AgentService::GetStats(grpc::ServerContext*, const v1::GetStatsRequest*,
+grpc::Status AgentService::Authorize(const grpc::ServerContext* context) const {
+  if (options_.required_client.empty()) return grpc::Status::OK;
+  const auto auth = context->auth_context();
+  if (auth && auth->IsPeerAuthenticated()) {
+    for (const grpc::string_ref& name : auth->FindPropertyValues("x509_common_name")) {
+      if (name == options_.required_client) return grpc::Status::OK;
+    }
+  }
+  return {grpc::StatusCode::PERMISSION_DENIED, "caller is not " + options_.required_client};
+}
+
+grpc::Status AgentService::GetStats(grpc::ServerContext* context, const v1::GetStatsRequest*,
                                     v1::MemoryStats* out) {
+  if (auto denied = Authorize(context); !denied.ok()) return denied;
   const auto combined = processes_.Stats();
   if (!combined) return NoProcess();
   const wire::Stats& s = combined->stats;
@@ -37,8 +49,9 @@ grpc::Status AgentService::GetStats(grpc::ServerContext*, const v1::GetStatsRequ
   return grpc::Status::OK;
 }
 
-grpc::Status AgentService::Purge(grpc::ServerContext*, const v1::PurgeRequest* request,
+grpc::Status AgentService::Purge(grpc::ServerContext* context, const v1::PurgeRequest* request,
                                  v1::PurgeResult* out) {
+  if (auto denied = Authorize(context); !denied.ok()) return denied;
   const std::string& id = request->request_id();
   if (id.empty() || id.size() > 64) {
     return {grpc::StatusCode::INVALID_ARGUMENT, "request_id must be 1 to 64 characters"};
@@ -67,6 +80,7 @@ grpc::Status AgentService::Purge(grpc::ServerContext*, const v1::PurgeRequest* r
 
 grpc::Status AgentService::WatchPressure(grpc::ServerContext* context, const v1::WatchRequest* request,
                                          grpc::ServerWriter<v1::PressureEvent>* writer) {
+  if (auto denied = Authorize(context); !denied.ok()) return denied;
   // Each watch holds a server thread, so their number is bounded.
   struct Slot {
     std::atomic<int>& count;
@@ -85,8 +99,15 @@ grpc::Status AgentService::WatchPressure(grpc::ServerContext* context, const v1:
     if (!usage) return NoProcess();
     const bool above = request->watermark_bytes() > 0 && usage->current >= request->watermark_bytes();
     const auto now = steady_clock::now();
-    if ((above && !was_above) || now - last_sent >= options_.heartbeat) {
+    const bool crossed = above && !was_above;
+    if (crossed || now - last_sent >= options_.heartbeat) {
       v1::PressureEvent event;
+      // A crossing is urgent, so it does not wait for heap statistics.
+      if (const auto heap = crossed ? std::nullopt : processes_.TryStats()) {
+        event.set_has_heap(true);
+        event.set_inactive_file_bytes(heap->stats.inactive_file);
+        event.set_reclaimable_bytes(heap->stats.dirty + heap->stats.muzzy);
+      }
       event.set_current_bytes(usage->current);
       event.set_max_bytes(usage->max);
       event.set_oom_kills(usage->oom_kills);

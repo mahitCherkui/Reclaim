@@ -58,6 +58,8 @@ type Client interface {
 type Event struct {
 	Current, Limit, OOMKills int64
 	Above                    bool
+	// Heap is set on heartbeats, unless a purge is running.
+	Heap *policy.Usage
 }
 
 // Dialer opens connections to agents.
@@ -161,8 +163,13 @@ func (c *client) Watch(ctx context.Context, watermark int64, onEvent func(Event)
 			return err
 		}
 		silence.Reset(callTimeout)
-		onEvent(Event{Current: signed(e.GetCurrentBytes()), Limit: signed(e.GetMaxBytes()),
-			OOMKills: signed(e.GetOomKills()), Above: e.GetAboveWatermark()})
+		ev := Event{Current: signed(e.GetCurrentBytes()), Limit: signed(e.GetMaxBytes()),
+			OOMKills: signed(e.GetOomKills()), Above: e.GetAboveWatermark()}
+		if e.GetHasHeap() {
+			ev.Heap = &policy.Usage{Current: ev.Current, InactiveFile: signed(e.GetInactiveFileBytes()),
+				Reclaimable: signed(e.GetReclaimableBytes())}
+		}
+		onEvent(ev)
 	}
 }
 

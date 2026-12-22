@@ -369,8 +369,12 @@ type PressureEvent struct {
 	MaxBytes       uint64                 `protobuf:"varint,2,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
 	OomKills       uint64                 `protobuf:"varint,3,opt,name=oom_kills,json=oomKills,proto3" json:"oom_kills,omitempty"`
 	AboveWatermark bool                   `protobuf:"varint,4,opt,name=above_watermark,json=aboveWatermark,proto3" json:"above_watermark,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Set on heartbeats only, and not while a purge is running.
+	HasHeap           bool   `protobuf:"varint,5,opt,name=has_heap,json=hasHeap,proto3" json:"has_heap,omitempty"`
+	InactiveFileBytes uint64 `protobuf:"varint,6,opt,name=inactive_file_bytes,json=inactiveFileBytes,proto3" json:"inactive_file_bytes,omitempty"`
+	ReclaimableBytes  uint64 `protobuf:"varint,7,opt,name=reclaimable_bytes,json=reclaimableBytes,proto3" json:"reclaimable_bytes,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *PressureEvent) Reset() {
@@ -431,6 +435,27 @@ func (x *PressureEvent) GetAboveWatermark() bool {
 	return false
 }
 
+func (x *PressureEvent) GetHasHeap() bool {
+	if x != nil {
+		return x.HasHeap
+	}
+	return false
+}
+
+func (x *PressureEvent) GetInactiveFileBytes() uint64 {
+	if x != nil {
+		return x.InactiveFileBytes
+	}
+	return 0
+}
+
+func (x *PressureEvent) GetReclaimableBytes() uint64 {
+	if x != nil {
+		return x.ReclaimableBytes
+	}
+	return 0
+}
+
 var File_reclaim_v1_agent_proto protoreflect.FileDescriptor
 
 const file_reclaim_v1_agent_proto_rawDesc = "" +
@@ -469,12 +494,15 @@ const file_reclaim_v1_agent_proto_rawDesc = "" +
 	"\fWatchRequest\x12'\n" +
 	"\x0fwatermark_bytes\x18\x01 \x01(\x04R\x0ewatermarkBytes\x12\x1f\n" +
 	"\vinterval_ms\x18\x02 \x01(\rR\n" +
-	"intervalMs\"\x97\x01\n" +
+	"intervalMs\"\x8f\x02\n" +
 	"\rPressureEvent\x12#\n" +
 	"\rcurrent_bytes\x18\x01 \x01(\x04R\fcurrentBytes\x12\x1b\n" +
 	"\tmax_bytes\x18\x02 \x01(\x04R\bmaxBytes\x12\x1b\n" +
 	"\toom_kills\x18\x03 \x01(\x04R\boomKills\x12'\n" +
-	"\x0fabove_watermark\x18\x04 \x01(\bR\x0eaboveWatermark2\xd4\x01\n" +
+	"\x0fabove_watermark\x18\x04 \x01(\bR\x0eaboveWatermark\x12\x19\n" +
+	"\bhas_heap\x18\x05 \x01(\bR\ahasHeap\x12.\n" +
+	"\x13inactive_file_bytes\x18\x06 \x01(\x04R\x11inactiveFileBytes\x12+\n" +
+	"\x11reclaimable_bytes\x18\a \x01(\x04R\x10reclaimableBytes2\xd4\x01\n" +
 	"\fReclaimAgent\x12@\n" +
 	"\bGetStats\x12\x1b.reclaim.v1.GetStatsRequest\x1a\x17.reclaim.v1.MemoryStats\x12:\n" +
 	"\x05Purge\x12\x18.reclaim.v1.PurgeRequest\x1a\x17.reclaim.v1.PurgeResult\x12F\n" +

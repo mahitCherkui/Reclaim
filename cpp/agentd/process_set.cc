@@ -113,6 +113,16 @@ std::optional<wire::Usage> ProcessSet::Usage() {
 
 std::optional<CombinedStats> ProcessSet::Stats() {
   const std::scoped_lock lock(slow_.mu);
+  return StatsLocked();
+}
+
+std::optional<CombinedStats> ProcessSet::TryStats() {
+  const std::unique_lock lock(slow_.mu, std::try_to_lock);
+  if (!lock.owns_lock()) return std::nullopt;
+  return StatsLocked();
+}
+
+std::optional<CombinedStats> ProcessSet::StatsLocked() {
   Refresh(slow_);
   std::optional<CombinedStats> total;
   for (auto& [path, conn] : slow_.connections) {

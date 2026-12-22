@@ -31,7 +31,8 @@ endif()
 
 # burstd calls mallctl directly, so it is skipped in sanitizer builds, which
 # replace the allocator.
-if(NOT RECLAIM_SANITIZE)
+option(RECLAIM_BUILD_BURSTD "Build the test server" ON)
+if(RECLAIM_BUILD_BURSTD AND NOT RECLAIM_SANITIZE)
   add_subdirectory(burstd)
 endif()
 

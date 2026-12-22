@@ -30,7 +30,8 @@ std::string Elapsed(std::chrono::steady_clock::time_point start) {
 }  // namespace
 
 int main() try {
-  const auto port = static_cast<uint16_t>(EnvNumber("BURSTD_PORT", 8080));
+  // Not BURSTD_PORT: Kubernetes sets that to a URL for a Service named burstd.
+  const auto port = static_cast<uint16_t>(EnvNumber("BURSTD_LISTEN_PORT", 8080));
   burstd::Workload workload(std::max<uint64_t>(1, EnvNumber("BURSTD_THREADS", 4)));
   workload.SetLive(EnvNumber("BURSTD_LIVE_MB", 0) * kMiB);
 

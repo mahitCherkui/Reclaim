@@ -56,4 +56,8 @@ message PressureEvent {
   uint64 max_bytes = 2;
   uint64 oom_kills = 3;
   bool above_watermark = 4;
+  // Set on heartbeats only, and not while a purge is running.
+  bool has_heap = 5;
+  uint64 inactive_file_bytes = 6;
+  uint64 reclaimable_bytes = 7;
 }

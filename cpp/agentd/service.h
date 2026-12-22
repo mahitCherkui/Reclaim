@@ -17,6 +17,10 @@ struct ServiceOptions {
   std::chrono::milliseconds min_purge_interval{5000};
   std::chrono::milliseconds heartbeat{1000};
   int max_watches = 4;
+  // Common name the client certificate must carry. Every agent's certificate is signed by the
+  // same CA as the operator's, so a valid certificate alone does not prove who is calling.
+  // Empty accepts any caller.
+  std::string required_client{};
 };
 
 class AgentService final : public v1::ReclaimAgent::Service {
@@ -34,6 +38,7 @@ class AgentService final : public v1::ReclaimAgent::Service {
 
  private:
   static constexpr size_t kRememberedPurges = 64;
+  grpc::Status Authorize(const grpc::ServerContext* context) const;
 
   ServiceOptions options_;
   ProcessSet processes_;
