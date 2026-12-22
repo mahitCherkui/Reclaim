@@ -32,7 +32,8 @@ type ReclaimPolicySpec struct {
 	// +kubebuilder:validation:XValidation:rule="(has(self.matchLabels) && size(self.matchLabels) > 0) || (has(self.matchExpressions) && size(self.matchExpressions) > 0)",message="selector must not be empty"
 	Selector metav1.LabelSelector `json:"selector"`
 
-	// ContainerName is the container to resize.
+	// ContainerName is the container to resize. It cannot be changed: create another policy instead.
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="containerName cannot be changed"
 	// +kubebuilder:validation:MinLength=1
 	ContainerName string `json:"containerName"`
 

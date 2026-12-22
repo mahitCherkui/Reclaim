@@ -169,10 +169,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	r.keepOnly(req.NamespacedName, keep)
 
-	if p.Spec.Mode != reclaimv1.ModeEnforce {
-		if err := r.restore(ctx, &p, pods); err != nil {
-			return ctrl.Result{}, err
-		}
+	// In Observe mode every pod gets its original size back. In Enforce mode only those that a
+	// changed selector left behind do, because nothing would grow them any more.
+	if err := r.restore(ctx, &p, func(uid string) bool {
+		return p.Spec.Mode == reclaimv1.ModeEnforce && slices.ContainsFunc(pods, func(pod *corev1.Pod) bool { return string(pod.UID) == uid })
+	}); err != nil {
+		return ctrl.Result{}, err
 	}
 
 	// Shrinks already under way hold a slot, wherever they are in the machine.
@@ -472,18 +474,25 @@ func samePhases(a, b *reclaimv1.ReclaimPolicyStatus) bool {
 		})
 }
 
-// restore puts back the original size of every pod this policy changed.
-func (r *Reconciler) restore(ctx context.Context, p *reclaimv1.ReclaimPolicy, pods []*corev1.Pod) error {
+// restore puts back the original size of every pod this policy changed, except those that skip
+// names. It goes by the status, not the selector, which may have changed since.
+func (r *Reconciler) restore(ctx context.Context, p *reclaimv1.ReclaimPolicy, skip func(uid string) bool) error {
 	for _, s := range p.Status.Pods {
 		// A pod under observation was never changed, so a different size is someone else's choice.
-		if s.OriginalRequest == nil || s.Phase == observing {
+		if s.OriginalRequest == nil || s.Phase == observing || skip(s.UID) {
 			continue
 		}
-		i := slices.IndexFunc(pods, func(pod *corev1.Pod) bool { return string(pod.UID) == s.UID })
-		if i < 0 {
+		pod := &corev1.Pod{}
+		if err := r.Get(ctx, types.NamespacedName{Namespace: p.Namespace, Name: s.Name}, pod); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return err
+		}
+		if string(pod.UID) != s.UID || pod.Status.Phase != corev1.PodRunning || !pod.DeletionTimestamp.IsZero() {
 			continue
 		}
-		c := findContainer(pods[i], p.Spec.ContainerName)
+		c := findContainer(pod, p.Spec.ContainerName)
 		if c == nil {
 			continue
 		}
@@ -501,10 +510,10 @@ func (r *Reconciler) restore(ctx context.Context, p *reclaimv1.ReclaimPolicy, po
 		if request == wantReq && limit == wantLim {
 			continue
 		}
-		if _, err := patchMemory(ctx, r.Client, pods[i], c.Name, wantReq, wantLim, false); client.IgnoreNotFound(err) != nil {
-			return fmt.Errorf("restoring %s: %w", pods[i].Name, err)
+		if _, err := patchMemory(ctx, r.Client, pod, c.Name, wantReq, wantLim, false); client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("restoring %s: %w", pod.Name, err)
 		}
-		r.Recorder.Eventf(pods[i], p, corev1.EventTypeNormal, "Restored", "Restore", "memory request restored to %s", s.OriginalRequest.String())
+		r.Recorder.Eventf(pod, p, corev1.EventTypeNormal, "Restored", "Restore", "memory request restored to %s", s.OriginalRequest.String())
 	}
 	return nil
 }
@@ -516,11 +525,7 @@ func (r *Reconciler) finalize(ctx context.Context, p *reclaimv1.ReclaimPolicy) (
 	if !controllerutil.ContainsFinalizer(p, finalizer) {
 		return ctrl.Result{}, nil
 	}
-	pods, err := r.runningPods(ctx, p)
-	if err == nil {
-		err = r.restore(ctx, p, pods)
-	}
-	if err != nil {
+	if err := r.restore(ctx, p, func(string) bool { return false }); err != nil {
 		if r.Now().Sub(p.DeletionTimestamp.Time) < restoreTimeout {
 			return ctrl.Result{}, err
 		}

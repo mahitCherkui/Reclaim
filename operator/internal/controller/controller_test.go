@@ -270,6 +270,22 @@ func TestSwitchingToObserveRestoresPods(t *testing.T) {
 	h.wantPatches(shrunk, "a 1024 1024")
 }
 
+func TestNarrowingTheSelectorRestoresPodsLeftBehind(t *testing.T) {
+	h, _ := one(t, nil)
+	h.run(14, true)
+	h.wantPatches(shrunk)
+	var p reclaimv1.ReclaimPolicy
+	if err := h.c.Get(h.ctx, types.NamespacedName{Namespace: "ns", Name: "p"}, &p); err != nil {
+		t.Fatal(err)
+	}
+	p.Spec.Selector.MatchLabels = map[string]string{"app": "other"}
+	if err := h.c.Update(h.ctx, &p); err != nil {
+		t.Fatal(err)
+	}
+	h.run(3, true)
+	h.wantPatches(shrunk, "a 1024 1024")
+}
+
 func TestOOMKilledContainerGetsMemoryBack(t *testing.T) {
 	h, _ := one(t, func(s *reclaimv1.ReclaimPolicySpec) { s.LimitPolicy = reclaimv1.LimitFollow })
 	h.run(14, true)

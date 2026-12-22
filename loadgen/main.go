@@ -86,6 +86,7 @@ func main() {
 	flag.IntVar(&cfg.BurstMB, "burst-mb", 400, "burst size in MiB")
 	flag.DurationVar(&cfg.Every, "every", 15*time.Second, "gap between bursts of the sparse pattern")
 	flag.IntVar(&cfg.HoldMS, "hold-ms", 500, "how long each burst is held")
+	flag.IntVar(&cfg.RampMS, "ramp-ms", 0, "how long each burst takes to build up")
 	flag.Int64Var(&cfg.Seed, "seed", 1, "seed for the random pattern")
 	flag.DurationVar(&cfg.PurgeDelay, "purge-delay", 0, "purge this long after each burst group; 0 never purges")
 	flag.Parse()
@@ -136,7 +137,7 @@ func main() {
 			wg.Add(1)
 			path := "/" + e.Kind
 			if e.Kind != "purge" {
-				path += fmt.Sprintf("?mb=%d&hold_ms=%d", e.MB, e.HoldMS)
+				path += fmt.Sprintf("?mb=%d&hold_ms=%d&ramp_ms=%d", e.MB, e.HoldMS, cfg.RampMS)
 			}
 			go fire(e.At, e.Kind, http.MethodPost, path)
 		}

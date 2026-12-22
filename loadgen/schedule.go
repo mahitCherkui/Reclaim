@@ -20,6 +20,7 @@ type ScheduleConfig struct {
 	Duration time.Duration
 	BurstMB  int
 	HoldMS   int
+	RampMS   int // how long each burst takes to build up
 	Seed     int64
 	Every    time.Duration // gap between sparse bursts
 	// PurgeDelay adds a purge this long after a burst group ends. Zero adds none.

@@ -71,9 +71,13 @@ spec:
                   before a shrunk pod gets maxMemory back.
                 type: string
               containerName:
-                description: ContainerName is the container to resize.
+                description: 'ContainerName is the container to resize. It cannot
+                  be changed: create another policy instead.'
                 minLength: 1
                 type: string
+                x-kubernetes-validations:
+                - message: containerName cannot be changed
+                  rule: self == oldSelf
               cooldown:
                 default: 2m
                 description: Cooldown is the wait after any resize before the next
@@ -222,7 +226,6 @@ spec:
                       format: date-time
                       type: string
                     message:
-                      default: ""
                       description: |-
                         message is a human readable message indicating details about the transition.
                         This may be an empty string.
@@ -261,6 +264,7 @@ spec:
                       type: string
                   required:
                   - lastTransitionTime
+                  - message
                   - reason
                   - status
                   - type
