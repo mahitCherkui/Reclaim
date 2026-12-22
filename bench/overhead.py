@@ -13,6 +13,19 @@ NAME, PORT, AGENT_PORT = "reclaim-overhead", 18931, 18932
 SIZES, REPS, READS = (64, 256, 1024, 2048), 5, 3000
 
 
+# About ten times what a laptop needs: shared CI machines are slow, and this should only catch real regressions.
+MAX_READ_P99_US, MAX_PURGE_MS_PER_GIB, MIN_FREED = 5000, 400, 0.85
+
+
+def check(reads, purges):
+    """Fails if a reading or a purge became much slower, or a purge stopped freeing memory."""
+    big = [p for p in purges if p["burst_mb"] == 1024]
+    ms, freed = med([p["ms"] for p in big]), med([p["freed_mib"] for p in big]) / 1024
+    say(f"limits: read p99 {reads['p99']:.0f} of {MAX_READ_P99_US} us, purge of 1 GiB {ms:.0f} of {MAX_PURGE_MS_PER_GIB} ms, freed {freed:.0%} of at least {MIN_FREED:.0%}")
+    if reads["p99"] > MAX_READ_P99_US or ms > MAX_PURGE_MS_PER_GIB or freed < MIN_FREED:
+        sys.exit("performance regression")
+
+
 def main():
     env = environment()
     sh("env", "GOOS=linux", "CGO_ENABLED=0", "go", "build", "-C", ROOT / "operator", "-o", ROOT / "bin/reclaimctl-linux", "./cmd/reclaimctl")
@@ -45,6 +58,8 @@ def main():
                 (("libreclaim.so", "/usr/local/lib/libreclaim.so"), ("reclaim-agentd", "/usr/local/bin/reclaim-agentd"))}
     finally:
         sh("docker", "rm", "-f", NAME, check=False)
+    if "--check" in sys.argv:
+        return check(reads, purges)
     save("bench-overhead.json", {"environment": env, "parameters": {"reads": READS, "reps": REPS}, "get_stats_us": reads, "purges": purges, "bytes": libs})
 
 

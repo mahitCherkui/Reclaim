@@ -155,8 +155,12 @@ eval: install benchmark ## Everything from scratch: install, run every benchmark
 
 .PHONY: benchmark benchmark-overhead benchmark-memory benchmark-latency benchmark-reliability benchmark-scale benchmark-faults benchmark-redis benchmark-vpa
 benchmark: benchmark-overhead benchmark-memory benchmark-latency benchmark-reliability benchmark-scale benchmark-faults benchmark-redis benchmark-vpa report ## Every benchmark (needs `make install`; ~2 h)
-benchmark-overhead: images ## Cost of one reading and of purges by size (~1 min, no cluster)
+.PHONY: overhead-image check-perf
+overhead-image: images
 	printf 'FROM reclaim/agentd:dev\nCOPY --from=reclaim/burstd:dev /usr/local /usr/local\nENV LD_LIBRARY_PATH=/usr/local/lib\n' | docker build -q -t reclaim/bench-overhead:dev -
+check-perf: overhead-image ## Fail if a reading or a purge became much slower (~1 min, no cluster)
+	python3 bench/overhead.py --check
+benchmark-overhead: overhead-image ## Cost of one reading and of purges by size (~1 min, no cluster)
 	python3 bench/overhead.py
 benchmark-memory: ## Reserved and used memory per approach and traffic pattern (~40 min)
 	python3 bench/memory.py --seconds 150
