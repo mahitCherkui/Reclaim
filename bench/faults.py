@@ -156,21 +156,25 @@ def slow_metrics(c):
 
 
 def api_server_frozen(c):
+    """Longer than the operator's lease, so it must also give up leadership and restart."""
     node("kill -STOP $(pgrep -f ^kube-apiserver)")
     try:
         c.burst(300, 1000)
-        time.sleep(15)
+        assert node("curl -sk -m 3 https://localhost:6443/livez || echo down") == "down", "the fault had no effect"
+        time.sleep(25)
     finally:
         node("kill -CONT $(pgrep -f ^kube-apiserver)")
-    took = c.until(lambda: c.state().get("phase") in ("Stable", "Cooldown"), 90)
-    c.burst_later(300, 6000)
-    c.until(lambda: c.applied()[0] > 300, 40)
-    c.until(small(c), 60)
+    t0 = time.monotonic()
+    # Recovered means it reacts again, not that the old status still reads well.
+    c.burst_later(300, 40000)
+    c.until(lambda: c.applied()[0] > 300, 60)
+    took = round(time.monotonic() - t0, 1)
+    c.until(small(c), 90)
     return took
 
 
-def purge_fails(c):
-    # The library's socket disappears, as when the preload is broken. Purges cannot work.
+def library_lost(c):
+    # The library's socket disappears, so the agent can neither read the heap nor purge.
     before = c.applied()
     sock = node(f"ls /var/lib/kubelet/pods/{c.uid}/volumes/kubernetes.io~empty-dir/reclaim/*.sock")
     node(f"mv {sock} {sock}.gone")
@@ -268,7 +272,7 @@ LOCAL = {  # Can run side by side.
     "sidecar crash": (sidecar_crash, {}, "restarts alone; the next burst still grows the pod"),
     "agent frozen": (agent_frozen, {}, "after agentTimeout the pod gets its original memory back"),
     "slow metrics": (slow_metrics, {}, "short silences change nothing"),
-    "failed purge": (purge_fails, {}, "no shrink without a purge; original memory back; shrinks again once fixed"),
+    "library unreachable": (library_lost, {}, "no blind shrink; original memory back; shrinks again once fixed"),
     "memory spike after a shrink": (instant_spike, {}, "no OOM kill (limit never moved); request grows"),
     "unsupported allocator": (no_jemalloc, {"malloc": False, "ready": "no"}, "never resized; status says why"),
     "resize by someone else": (outside_resize, {}, "accepted, no fight"),
@@ -278,7 +282,7 @@ LOCAL = {  # Can run side by side.
 GLOBAL = {
     "operator crash mid-resize": (operator_crash, {}, "a new operator resumes from saved status"),
     "network cut to agents": (network_cut, {}, "original memory back; shrinks again when the network returns"),
-    "API server frozen 15 s": (api_server_frozen, {}, "the service is unaffected; the operator recovers"),
+    "API server frozen 30 s": (api_server_frozen, {}, "the service is unaffected; the operator recovers"),
     "node full, growth impossible": (node_full, {}, "the service keeps running inside its limit; growth reported as blocked"),
     "policy deleted while the operator is down": (policy_deleted_while_down, {}, "the finalizer waits; memory restored when it returns"),
 }
