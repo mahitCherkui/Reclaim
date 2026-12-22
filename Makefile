@@ -40,3 +40,7 @@ exp1: burstd-image cluster-up ## Experiment 1: order of operations (~5 min)
 .PHONY: exp2
 exp2: burstd-image ## Experiment 2: tuned allocator baseline (~22 min)
 	python3 experiments/exp2.py
+
+.PHONY: phase1-report
+phase1-report: ## Rebuild results/phase1.md from the raw data
+	python3 experiments/report_phase1.py
