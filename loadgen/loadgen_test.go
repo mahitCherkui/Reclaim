@@ -22,7 +22,7 @@ func TestPercentileNearestRank(t *testing.T) {
 }
 
 func TestScheduleIsRepeatableAndOrdered(t *testing.T) {
-	for _, pattern := range []string{"sparse", "train", "random", "growing", "steady"} {
+	for _, pattern := range []string{"sparse", "train", "random", "growing", "idle", "surge", "fragment", "steady"} {
 		c := ScheduleConfig{Pattern: pattern, Duration: 2 * time.Minute, BurstMB: 400, HoldMS: 500, Seed: 7, PurgeDelay: time.Second}
 		a, err := BuildSchedule(c)
 		if err != nil {

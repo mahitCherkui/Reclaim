@@ -42,13 +42,18 @@ int main() try {
     if (r.path == "/work") {
       return {200, "{\"hash\":" + std::to_string(burstd::Workload::Work()) + "}\n"};
     }
-    if (r.path != "/burst" && r.path != "/purge" && r.path != "/live") {
+    if (r.path != "/burst" && r.path != "/purge" && r.path != "/live" &&
+        r.path != "/fragment") {
       return {404, "{\"error\":\"not found\"}\n"};
     }
     if (r.method != "POST") return {405, "{\"error\":\"use POST\"}\n"};
     if (r.path == "/burst") {
       workload.Burst(r.Number("mb", 256) * kMiB, r.Number("hold_ms", 1000),
                      r.Number("ramp_ms", 0));
+      return {200, "{" + Elapsed(start) + "}\n"};
+    }
+    if (r.path == "/fragment") {
+      workload.Fragment(r.Number("mb", 0) * kMiB);
       return {200, "{" + Elapsed(start) + "}\n"};
     }
     if (r.path == "/live") {

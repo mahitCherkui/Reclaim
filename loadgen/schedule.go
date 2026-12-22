@@ -9,7 +9,7 @@ import (
 // Event is one thing loadgen does to the server besides steady /work traffic.
 type Event struct {
 	At     time.Duration
-	Kind   string // "burst", "purge" or "live"
+	Kind   string // "burst", "purge", "live" or "fragment"
 	MB     int
 	HoldMS int
 }
@@ -69,6 +69,18 @@ func BuildSchedule(c ScheduleConfig) ([]Event, error) {
 			at := time.Second + time.Duration(i)*c.Duration/steps
 			events = append(events, Event{At: at, Kind: "live", MB: c.BurstMB * (i + 1) / steps})
 			group(c.BurstMB/4, at+c.Duration/(2*steps))
+		}
+	case "idle": // Busy for a moment, then quiet to the end.
+		group(c.BurstMB, time.Second, time.Second+hold+2*time.Second)
+	case "surge": // Quiet long enough to be shrunk, then the largest burst with no warning.
+		for t := time.Second; t < c.Duration; t += 45 * time.Second {
+			group(c.BurstMB/4, t)
+			group(c.BurstMB, t+40*time.Second)
+		}
+	case "fragment": // Each round leaves a quarter of its small objects behind, in scattered pages.
+		for t := time.Second; t < c.Duration; t += 60 * time.Second {
+			events = append(events, Event{At: t, Kind: "fragment", MB: c.BurstMB / 2})
+			group(c.BurstMB, t+5*time.Second)
 		}
 	case "steady": // No bursts.
 	default:

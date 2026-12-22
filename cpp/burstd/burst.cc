@@ -117,6 +117,19 @@ void Workload::SetLive(uint64_t bytes) {
   }
 }
 
+void Workload::Fragment(uint64_t bytes) {
+  const std::scoped_lock lock(mu_);
+  std::minstd_rand rng(1);
+  fragments_.clear();
+  for (uint64_t total = 0; total < bytes;) {
+    const size_t n = size_t{256} << (rng() % 5);
+    fragments_.emplace_back(new char[n]);
+    Touch(fragments_.back().get(), n, 1);
+    total += n;
+  }
+  std::erase_if(fragments_, [&](const auto&) { return rng() % 4 != 0; });
+}
+
 uint64_t Workload::Work() {
   static constexpr std::array<size_t, 6> kSizes = {4096, 16384, 65536, 131072, 262144, 524288};
   std::array<std::unique_ptr<char[]>, kSizes.size()> buffers;

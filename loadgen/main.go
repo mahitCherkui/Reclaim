@@ -81,7 +81,7 @@ func main() {
 	sampleEvery := flag.Duration("sample", 250*time.Millisecond, "how often to read /stats; 0 never does")
 	metrics := flag.String("metrics", "", "serve Prometheus metrics here, for example :9100, instead of printing a summary")
 	wait := flag.Duration("wait", 30*time.Second, "how long to wait for the server to answer")
-	flag.StringVar(&cfg.Pattern, "pattern", "sparse", "sparse, train, random, growing or steady")
+	flag.StringVar(&cfg.Pattern, "pattern", "sparse", "sparse, train, random, growing, idle, surge, fragment or steady")
 	flag.DurationVar(&cfg.Duration, "duration", time.Minute, "run length")
 	flag.IntVar(&cfg.BurstMB, "burst-mb", 400, "burst size in MiB")
 	flag.DurationVar(&cfg.Every, "every", 15*time.Second, "gap between bursts of the sparse pattern")

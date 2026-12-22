@@ -40,6 +40,10 @@ class Workload {
   // Grows or shrinks the permanently held heap to `bytes`.
   void SetLive(uint64_t bytes);
 
+  // Allocates `bytes` in small objects and frees three quarters of them at random. The rest
+  // stay until the next call and pin partly empty pages that no purge can return.
+  void Fragment(uint64_t bytes);
+
   // A small fixed request: allocates, fills and hashes ~1 MiB of buffers.
   static uint64_t Work();
 
@@ -47,6 +51,7 @@ class Workload {
   std::mutex mu_;
   WorkerPool pool_;
   std::vector<std::unique_ptr<char[]>> live_;
+  std::vector<std::unique_ptr<char[]>> fragments_;
 };
 
 }  // namespace burstd
