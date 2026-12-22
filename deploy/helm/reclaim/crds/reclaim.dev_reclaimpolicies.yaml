@@ -80,9 +80,13 @@ spec:
                   rule: self == oldSelf
               cooldown:
                 default: 2m
-                description: Cooldown is the wait after any resize before the next
-                  shrink.
+                description: |-
+                  Cooldown is the wait after any resize before the next shrink. Agents refuse to purge more
+                  often than every 5 seconds.
                 type: string
+                x-kubernetes-validations:
+                - message: cooldown must be at least 5s
+                  rule: duration(self) >= duration('5s')
               growAtPercent:
                 default: 80
                 description: GrowAtPercent of the current request triggers growth.

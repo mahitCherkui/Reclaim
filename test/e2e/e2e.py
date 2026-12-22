@@ -86,7 +86,7 @@ def ctl(secret, *args):
 
 
 def bad_policy_is_rejected():
-    for change, expect in (({"minMemory": "2Gi"}, "minMemory must not be greater"), ({"selector": {}}, "selector must not be empty")):
+    for change, expect in (({"minMemory": "2Gi"}, "minMemory must not be greater"), ({"selector": {}}, "selector must not be empty"), ({"cooldown": "1s"}, "cooldown must be at least 5s")):
         spec = {"selector": {"matchLabels": {"app": "x"}}, "containerName": "x", "minMemory": "1Mi", "maxMemory": "1Gi", **change}
         p = subprocess.run(["kubectl", "--context", CONTEXT, "-n", NS, "apply", "-f", "-"], capture_output=True, text=True,
                            input=json.dumps({"apiVersion": "reclaim.dev/v1alpha1", "kind": "ReclaimPolicy", "metadata": {"name": "bad"}, "spec": spec}))

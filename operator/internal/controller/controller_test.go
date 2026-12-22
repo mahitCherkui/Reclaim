@@ -154,6 +154,22 @@ func TestPressureGrowsAtOnce(t *testing.T) {
 	h.wantPatches(shrunk, "a 395 1024") // Cooldown after growth, or the pod is cut mid-burst.
 }
 
+func TestSecondGrowthIsNotAFailure(t *testing.T) {
+	h, a := one(t, nil)
+	h.run(14, true)
+	h.watching(a)
+	a.burst(230 * mib)
+	h.eventually("growth", func() bool { return len(h.seen()) == 2 })
+	drain(h)
+	h.eventually("a second growth before the first is applied", func() bool {
+		a.burst(390 * mib)
+		return len(h.seen()) >= 3
+	})
+	if got := drain(h); strings.Contains(got, "GrowthBlocked") {
+		t.Errorf("events: %s", got)
+	}
+}
+
 func TestGrowthIsRetriedAfterAnAPIFailure(t *testing.T) {
 	h, a := one(t, nil)
 	h.run(14, true)

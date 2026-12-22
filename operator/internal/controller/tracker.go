@@ -229,6 +229,7 @@ func (t *tracker) next(e machine.Event, now time.Time) machine.Action {
 	t.r.wake(t.policy)
 	labels := []string{t.policy.Namespace, t.policy.Name}
 	mib := func(v int64) int64 { return v >> 20 }
+	_, again := e.(machine.Grow) // A larger growth during a pending one is no failure.
 	switch {
 	case t.state.Phase == machine.Backoff:
 		mResizes.WithLabelValues(append(labels, "shrink", t.state.Reason)...).Inc()
@@ -240,7 +241,7 @@ func (t *tracker) next(e machine.Event, now time.Time) machine.Action {
 	case t.state.Reason == "Grown":
 		mResizes.WithLabelValues(append(labels, "grow", "applied")...).Inc()
 		t.event(corev1.EventTypeNormal, "Grown", "Grow", "memory request raised from %d to %d MiB", mib(before.Previous), mib(before.Target))
-	case before.Growing && t.state.Growing && t.state.Phase == machine.Resizing && t.state.Reason != "GrowthPending":
+	case !again && before.Growing && t.state.Growing && t.state.Phase == machine.Resizing && t.state.Reason != "GrowthPending":
 		mResizes.WithLabelValues(append(labels, "grow", t.state.Reason)...).Inc()
 		t.event(corev1.EventTypeWarning, "GrowthBlocked", "Grow", "cannot raise the memory request to %d MiB yet: %s", mib(t.state.Target), t.state.Reason)
 	}

@@ -158,19 +158,28 @@ def ms(v):
 
 
 def reliability(d):
-    out.append(f"## Endurance\n\n{d['parameters']['seconds']} s of bursts every 10 s on the same pods. `fixed` uses instant bursts with `limitPolicy: Fixed`, `follow` uses bursts that build up over 3 s with `Follow`.\n")
+    out.append(f"## Endurance\n\n{d['parameters']['seconds']} s of bursts every {d['parameters']['every_s']} s on the same pods. `fixed` uses instant bursts with `limitPolicy: Fixed`, "
+               "`follow` uses bursts that build up over 3 s with `Follow`. *Stopped before resizing* means the operator purged, measured, and decided that a resize was not safe or not worth it. "
+               "*Failed resizes* were sent to Kubernetes and not applied in time.\n")
     rows = []
     for name, g in d["groups"].items():
         r = g["resizes"]
-        ok, bad = r.get("shrink:applied", 0), sum(v for k, v in r.items() if k.startswith("shrink:") and k != "shrink:applied")
-        rows.append([name, g["pods"], f"{ok:.0f}", f"{bad:.0f}", f"{100 * ok / (ok + bad):.2f}%", f"{r.get('grow:applied', 0):.0f}", g["oom_kills"], g["restarts"], f"{g['requests']:,}", g["failed_requests"], f"{g['purged_gib']:.0f}",
-                     f"{ms(g['shrink_s']['0.5'])} / {ms(g['shrink_s']['0.99'])}", f"{ms(g['grow_patch_s']['0.5'])} / {ms(g['grow_patch_s']['0.99'])}"])
-        summary.setdefault("reliability", {})[name] = {"shrinks": ok, "failed_shrinks": bad, "success_percent": round(100 * ok / (ok + bad), 2), "grows": r.get("grow:applied", 0), "oom_kills": g["oom_kills"],
-                                                       "restarts": g["restarts"], "requests": g["requests"], "failed_requests": g["failed_requests"], "failures": {k: v for k, v in r.items() if not k.endswith(":applied")}}
-    table(["Policy", "Pods", "Shrinks", "Failed", "Success", "Growths", "OOM kills", "Restarts", "Requests", "Failed requests", "Purged, GiB", "Shrink p50 / p99, ms", "Growth patch p50 / p99, ms"], rows)
-    fails = {k: v for g in d["groups"].values() for k, v in g["resizes"].items() if not k.endswith(":applied")}
-    if fails:
-        out.append("Failures by reason: " + ", ".join(f"{k} {v:.0f}" for k, v in fails.items()) + ".\n")
+        shrink = {k.split(":")[1]: v for k, v in r.items() if k.startswith("shrink:")}
+        ok = shrink.get("applied", 0)
+        stopped = sum(shrink.get(k, 0) for k in ("UsageAboveTarget", "PurgeFailed", "AgentUnreachable"))
+        failed = sum(shrink.values()) - ok - stopped
+        s = {"cycles_started": sum(shrink.values()), "shrinks_applied": ok, "stopped_before_resizing": stopped, "failed_resizes": failed,
+             "applied_percent_of_resizes": round(100 * ok / (ok + failed), 2), "applied_percent_of_cycles": round(100 * ok / sum(shrink.values()), 2),
+             "grows": r.get("grow:applied", 0), "oom_kills": g["oom_kills"], "restarts": g["restarts"], "requests": g["requests"], "failed_requests": g["failed_requests"],
+             "by_reason": {k: v for k, v in r.items() if not k.endswith(":applied")}}
+        summary.setdefault("reliability", {})[name] = s
+        rows.append([name, g["pods"], f"{ok:.0f}", f"{stopped:.0f}", f"{failed:.0f}", f"{s['applied_percent_of_resizes']}% / {s['applied_percent_of_cycles']}%", f"{s['grows']:.0f}", g["oom_kills"], g["restarts"],
+                     f"{g['requests']:,}", g["failed_requests"], f"{g['purged_gib']:.0f}", f"{ms(g['shrink_s']['0.5'])} / {ms(g['shrink_s']['0.99'])}", f"{ms(g['grow_patch_s']['0.5'])} / {ms(g['grow_patch_s']['0.99'])}"])
+    table(["Policy", "Pods", "Shrinks applied", "Stopped before resizing", "Failed resizes", "Applied, of resizes / of all cycles", "Growths", "OOM kills", "Restarts", "Requests", "Failed requests", "Purged, GiB",
+           "Shrink p50 / p99, ms", "Growth patch p50 / p99, ms"], rows)
+    reasons = {f"{n} {k}": v for n, g in d["groups"].items() for k, v in g["resizes"].items() if not k.endswith(":applied")}
+    if reasons:
+        out.append("By reason: " + ", ".join(f"{k} {v:.0f}" for k, v in reasons.items()) + ".\n")
 
 
 def scale(d):

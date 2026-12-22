@@ -12,7 +12,7 @@ import traceback
 from lib import *  # noqa: F403
 
 NODE = "reclaim-control-plane"
-QUICK = {"window": "5s", "cooldown": "3s", "agentTimeout": "12s", "resizeTimeout": "10s"}
+QUICK = {"window": "5s", "cooldown": "5s", "agentTimeout": "12s", "resizeTimeout": "10s"}
 
 
 def node(script):

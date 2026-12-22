@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scale benchmark: one policy, more and more pods, all bursting at once every 15 s.
+"""Scale benchmark: one policy, more and more pods, all bursting at once every 20 s.
 
 Pods are small (64 MiB) because the node is. The limit here is the test machine, so the
 result is a lower bound on what the operator can manage.
@@ -9,7 +9,7 @@ import concurrent.futures as cf
 
 from lib import *  # noqa: F403
 
-EVERY_S = 15
+EVERY_S = 20
 
 
 def burst(pod):
@@ -38,7 +38,7 @@ def main():
             objects[0]["spec"]["replicas"] = n
             apply(*objects)
             kubectl("-n", NS, "rollout", "status", "deploy/many", "--timeout=240s")
-            apply(policy("many", "Enforce", minMemory="16Mi", maxMemory="64Mi", window="4s", cooldown="2s", maxConcurrentShrinks=50))
+            apply(policy("many", "Enforce", minMemory="16Mi", maxMemory="64Mi", window="4s", cooldown="5s", maxConcurrentShrinks=50))
             time.sleep(15)
             pods = kubectl("-n", NS, "get", "pods", "-l", "app=many", "-o", "jsonpath={.items[*].metadata.name}").split()
             before, results, start = operator_metrics(), [], time.monotonic()

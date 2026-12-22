@@ -99,8 +99,10 @@ func main() {
 		Timeout:   30 * time.Second,
 		Transport: &http.Transport{MaxIdleConnsPerHost: 256},
 	}
+	// One stalled connection must not use up the whole wait.
+	probe := &http.Client{Timeout: 2 * time.Second, Transport: client.Transport}
 	for deadline := time.Now().Add(*wait); ; time.Sleep(50 * time.Millisecond) {
-		if _, err := call(client, http.MethodGet, *url+"/healthz"); err == nil {
+		if _, err := call(probe, http.MethodGet, *url+"/healthz"); err == nil {
 			break
 		} else if time.Now().After(deadline) {
 			log.Fatalf("server not ready: %v", err)

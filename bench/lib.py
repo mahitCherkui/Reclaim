@@ -86,6 +86,12 @@ def loadgen(name, args, cpu=None):
                 "args": [f"-url=http://{name}:8080", *args], "resources": {"requests": {"cpu": cpu or "20m", "memory": "32Mi"}}}]}}
 
 
+def pull(*images):
+    """Pulls public images straight into the node: `kind load` cannot load multi-platform ones."""
+    for image in images:
+        sh("docker", "exec", "reclaim-control-plane", "crictl", "pull", image)
+
+
 def wait_ready(selector="bench=server", timeout=120):
     kubectl("-n", NS, "wait", "--for=condition=Ready", "pod", "-l", selector, f"--timeout={timeout}s")
 

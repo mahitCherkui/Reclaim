@@ -11,7 +11,7 @@ from lib import *  # noqa: F403
 from memory import ARMS as ALL
 
 ARMS = {k: ALL[k] for k in ("fixed", "fixed-tuned", "observe", "enforce")}
-FAST = {"window": "6s", "cooldown": "3s"}
+FAST = {"window": "6s", "cooldown": "5s"}
 
 
 def main():

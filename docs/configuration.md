@@ -13,7 +13,7 @@
 | `growAtPercent` | 80 | Usage at this share of the request triggers growth |
 | `minShrinkPercent` | 10 | Smaller reductions are not worth a resize |
 | `window` | `5m` | How long a peak is remembered |
-| `cooldown` | `2m` | Wait after any resize before the next shrink |
+| `cooldown` | `2m` | Wait after any resize before the next shrink. At least `5s` |
 | `resizeTimeout` | `60s` | A shrink not applied by then is undone |
 | `agentTimeout` | `30s` | Silence after which a shrunk pod gets its memory back |
 | `maxConcurrentShrinks` | 1 | Pods of this policy that may shrink at the same time |

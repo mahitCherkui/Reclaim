@@ -79,7 +79,9 @@ type ReclaimPolicySpec struct {
 	// +optional
 	Window metav1.Duration `json:"window,omitempty"`
 
-	// Cooldown is the wait after any resize before the next shrink.
+	// Cooldown is the wait after any resize before the next shrink. Agents refuse to purge more
+	// often than every 5 seconds.
+	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('5s')",message="cooldown must be at least 5s"
 	// +kubebuilder:default="2m"
 	// +optional
 	Cooldown metav1.Duration `json:"cooldown,omitempty"`

@@ -34,8 +34,7 @@ def main():
     p.add_argument("--seconds", type=int, default=240)
     p.add_argument("--out", default="bench-redis.json")
     a = p.parse_args()
-    sh("docker", "pull", "-q", IMAGE)
-    sh("kind", "load", "docker-image", IMAGE, "--name", "reclaim")
+    pull(f"docker.io/library/{IMAGE}")
     env, runs = environment(), []
     names = {f"{arm}-{rep}": arm for rep in range(a.reps) for arm in ARMS}
     with Cluster():

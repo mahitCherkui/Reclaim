@@ -31,15 +31,16 @@ def install():
     (build / "metrics-server").chmod(0o755)
     (build / "Dockerfile").write_text("FROM scratch\nCOPY metrics-server /metrics-server\nENTRYPOINT [\"/metrics-server\"]\n")
     sh("docker", "build", "-q", "-t", "reclaim/metrics-server:bench", build)
-    images = [f"registry.k8s.io/autoscaling/vpa-{x}:{VERSION}" for x in ("recommender", "updater")]
-    for image in images:
-        sh("docker", "pull", "-q", image)
-    sh("kind", "load", "docker-image", "reclaim/metrics-server:bench", *images, "--name", "reclaim")
-    kubectl("apply", "-f", f"https://github.com/kubernetes-sigs/metrics-server/releases/download/{METRICS_SERVER}/components.yaml")
-    kubectl("-n", "kube-system", "patch", "deploy", "metrics-server", "--type=json", "-p", json.dumps([
-        {"op": "replace", "path": "/spec/template/spec/containers/0/image", "value": "reclaim/metrics-server:bench"},
-        {"op": "add", "path": "/spec/template/spec/containers/0/args/-", "value": "--kubelet-insecure-tls"},
-        {"op": "replace", "path": "/spec/template/spec/containers/0/args/4", "value": "--metric-resolution=10s"}]))
+    pull(*[f"registry.k8s.io/autoscaling/vpa-{x}:{VERSION}" for x in ("recommender", "updater")])
+    sh("kind", "load", "docker-image", "reclaim/metrics-server:bench", "--name", "reclaim")
+    # Edited before it is applied, so that the node never pulls the upstream image.
+    manifest = sh("curl", "-fsSL", f"https://github.com/kubernetes-sigs/metrics-server/releases/download/{METRICS_SERVER}/components.yaml")
+    for old, new in ((f"registry.k8s.io/metrics-server/metrics-server:{METRICS_SERVER}", "reclaim/metrics-server:bench"),
+                     ("- --metric-resolution=15s", "- --metric-resolution=10s\n        - --kubelet-request-timeout=5s\n        - --kubelet-insecure-tls")):
+        assert manifest.count(old) == 1, old
+        manifest = manifest.replace(old, new)
+    (build / "components.yaml").write_text(manifest)
+    kubectl("apply", "-f", build / "components.yaml")
     for f in ("vpa-v1-crd-gen", "vpa-rbac", "recommender-deployment", "updater-deployment"):
         kubectl("apply", "-f", f"{RAW}/{f}.yaml")
     small = {"requests": {"cpu": "20m", "memory": "64Mi"}, "limits": {"memory": "500Mi"}}
