@@ -85,7 +85,7 @@ Environment for all: Apple M5 Pro, Linux 6.8 VM with 10 CPUs and 13.6 GiB, kind,
 
 | | Experiment | Raw data | Calculation | Baseline | Reproduce | Limitations |
 |---|---|---|---|---|---|---|
-| **P** | Phase 1, experiment 1 | [exp1.json](../results/exp1.json) | Applied resizes of 20 per case; median time to apply | The same resize without a purge | `make phase1-report` | A synthetic service, one resize at a time |
+| **P** | Phase 1, experiment 1 | [exp1.json](../results/exp1.json) | Applied resizes of 20 per case; median time to apply | The same resize without a purge | `make exp1 phase1-report` | A synthetic service, one resize at a time |
 | **M** | Memory by traffic pattern | [bench-memory.json](../results/bench-memory.json) | Time average of reserved memory with the sidecar; mean over patterns, median over 3 runs | Fixed request and limit of 768 MiB | `make benchmark-memory report` | Compressed time; traffic that suits resizing. 3 OOM kills with and 3 without Reclaim in the `fragment` pattern |
 | **L** | Latency and CPU | [bench-latency.json](../results/bench-latency.json) | Change in the same repetition, median of 6 | Fixed size, no sidecar | `make benchmark-latency report` | Client and server on one machine. CPU varies from -1.1% to +16.7% |
 | **E** | Endurance | [bench-reliability.json](../results/bench-reliability.json) | Operator's counters before and after | none | `make benchmark-reliability report` | One run with the default `Fixed` policy. `Follow` had failures |
