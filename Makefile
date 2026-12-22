@@ -31,3 +31,12 @@ cluster-down: ## Delete the kind cluster
 .PHONY: check-resize
 check-resize: cluster-up ## Phase 0 check: resize a sample pod both ways
 	./hack/check-resize.sh
+
+.PHONY: exp1
+exp1: burstd-image cluster-up ## Experiment 1: order of operations (~5 min)
+	kind load docker-image reclaim/burstd:dev --name $(CLUSTER_NAME)
+	python3 experiments/exp1.py
+
+.PHONY: exp2
+exp2: burstd-image ## Experiment 2: tuned allocator baseline (~22 min)
+	python3 experiments/exp2.py
