@@ -1,10 +1,11 @@
 # Resume bullets
 
-Every number is measured and listed with its source [below](#where-the-numbers-come-from). Three rules before you use one:
+Every number is measured and listed with its source [below](#where-the-numbers-come-from). Four rules before you use one:
 
 1. Only claim what you can explain. [interview-preparation.md](interview-preparation.md) has the questions. Say openly that you built this with an AI assistant if asked.
 2. Keep the setting: a benchmark on one laptop. Never write "in production" or a dollar amount.
-3. If you rerun the benchmarks, update the numbers.
+3. If you compare it with VPA or tuned jemalloc, also say where they win: see [the notes](performance.md#reading-the-results).
+4. If you rerun the benchmarks, update the numbers.
 
 ## Software engineering
 
@@ -74,7 +75,7 @@ Every number is measured and listed with its source [below](#where-the-numbers-c
 - Found two sizing bugs by reading timelines instead of averages: jemalloc's counters included pages the
   kernel never backed, and readings milliseconds apart looked like steep growth. [D]
 - Measured six configurations side by side over 126 runs with the same seeds and open-loop load;
-  reported that a tuned allocator uses less memory (193 against 279 MiB). [M]
+  reported that a tuned allocator alone uses less memory (193 against 279 MiB). [M]
 - Measured the full cost of the approach, 6.0% more CPU per request at the median, and traced
   about half of it to the sidecar's sampling. [L]
 

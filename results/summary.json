@@ -60,6 +60,22 @@
   },
   "runs": 126
  },
+ "vpa": {
+  "idle": {
+   "fixed": 768.0,
+   "enforce": 275.5,
+   "vpa-default": 768.0,
+   "vpa-fast": 537.7,
+   "vpa-fast-tuned": 229.3
+  },
+  "periodic": {
+   "fixed": 768.0,
+   "enforce": 664.9,
+   "vpa-default": 768.0,
+   "vpa-fast": 599.9,
+   "vpa-fast-tuned": 560.9
+  }
+ },
  "latency": {
   "requests": 1440000,
   "failed": 0,
@@ -162,21 +178,5 @@
  "faults": {
   "scenarios": 15,
   "passed": 15
- },
- "redis": {
-  "reserved_mib": {
-   "fixed": 768.0,
-   "fixed-tuned": 768.0,
-   "observe": 800.0,
-   "enforce": 301.32012534531816
-  },
-  "used_mib": {
-   "fixed": 30.3785996217222,
-   "fixed-tuned": 29.024182805850366,
-   "observe": 27.775144474210553,
-   "enforce": 29.728586817410164
-  },
-  "reserved_reduction_percent": 60.8,
-  "used_reduction_percent": 2.1
  }
 }

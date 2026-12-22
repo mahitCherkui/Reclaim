@@ -90,6 +90,9 @@ stays at `PodResizeInProgress` with an error. The old amount stays reserved. It 
 
 **14. Does tuned jemalloc make Reclaim pointless?** For *used* memory it is better, and I say so. It does not change the request. Best is both.
 
+**Follow-up: so what beats Reclaim?** Tuned jemalloc plus a VPA with its time constants cut to a minute. It reserved less in both patterns I compared. That is not how VPA is meant to run, but it is
+simpler, and I would try it first wherever I may set `MALLOC_CONF`.
+
 **15. What does a purge cost?** The walk itself, then page faults when the memory is used again. See the overhead table in performance.md.
 
 **16. Why can fragmentation defeat it?** A page can be returned only when nothing on it is live. One small object keeps it.

@@ -45,7 +45,7 @@ resize and falls back to recreating the pod. `InPlace` (alpha in 1.7) never evic
 **Limits relevant here, from its documentation.**
 - `InPlaceOrRecreate` recreates the pod if an update is in progress for more than an hour.
 - `InPlace` treats a kubelet resize error as transient and retries. If an idle allocator is
-  what holds the memory, retrying alone does not free it. *To test.*
+  what holds the memory, retrying alone does not free it. *Still untested.*
 - Long-running pods are updated only when a recommendation differs by more than 10% and the pod is over 12 hours old,
   or when requests are outside the recommended bounds.
 
@@ -87,10 +87,12 @@ Source: [tuning.md](https://github.com/google/tcmalloc/blob/master/docs/tuning.m
 
 1. Turning stuck shrinks into applied ones. Measured in `results/phase1.md`.
 2. Lowering the request as well as usage, which allocator tuning alone cannot do.
-3. Reacting in seconds using pressure and allocator state rather than usage history. *To test.*
+3. Reacting in seconds using pressure and allocator state rather than usage history. Measured in [performance.md](performance.md).
 
 ## Does Reclaim need to exist?
 
 A team running steady services, or services that already use a short decay, should first try
 tuned jemalloc with VPA. Reclaim is aimed at bursty jemalloc services with long idle periods.
-If the benchmarks show the simpler setup is equivalent there too, this page and the README must say so.
+**They show that it is.** With its time constants cut to about a minute, VPA on tuned jemalloc reserved less memory than Reclaim in both patterns of
+the [comparison](performance.md#against-the-vertical-pod-autoscaler). Reclaim is worth its sidecar only where the allocator's settings cannot be changed, or where growing within
+a second or two, checking before each resize and restoring on failure matter more than the last megabytes.

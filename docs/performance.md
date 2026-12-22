@@ -18,6 +18,10 @@ patterns in which a container was killed. The goal was at least 30%.
   to lower usage on the node, set `MALLOC_CONF` and stop there.
 - **On tuned jemalloc the purge has little left to do.** `enforce-tuned` reserves 540.8 MiB and `enforce` 539.4 MiB. With tuning, the gain comes from
   resizing quickly. [Experiment 3](../results/exp3.md) found the same with a resizer that never purges. Reclaim's own contribution is that it works without changing the allocator's settings, and that it resizes in seconds.
+- **A fast VPA on tuned jemalloc reserves less.** 229.3 against 275.5 MiB when idle and 560.9 against 664.9 MiB with periodic bursts. Both settings are open
+  source and need no sidecar. It is not a supported way to run VPA: its time constants are cut from days to about a minute. As shipped, VPA changed nothing in ten minutes (768.0 MiB).
+  On default jemalloc the fast VPA was worse than Reclaim when idle (537.7 MiB) and better with periodic bursts (599.9 MiB). Part of Reclaim's gap is its sidecar (32 MiB); the rest is that it raises the
+  request for every burst.
 - **`Follow` gets pods killed.** It was OOM killed 25 times, and on average still reserved more (588.1 MiB) than `Fixed`. It did better only on the growing heap. Use it only for Guaranteed pods whose
   bursts build up slowly.
 - **CPU.** Reclaim cost 6.0% more CPU per request (median; the runs vary widely). The goal was under 2%. The sidecar's constant sampling is about half of it; purged pages that must be faulted
@@ -75,9 +79,17 @@ Every approach serves the same traffic at the same time: 64 MiB live, bursts of 
 
 OOM kills by traffic: `fixed` fragment 3; `observe` fragment 3; `enforce` fragment 3; `enforce-follow` periodic 6, random 4, sustained 4, surge 6, fragment 5.
 
-## vpa
+## Against the Vertical Pod Autoscaler
 
-Not run.
+VPA 1.7.0 with `InPlaceOrRecreate`, 10 minutes, 3 runs. VPA is built to follow daily patterns and remembers peaks for days, so `vpa-default` barely moves in this time by design. `vpa-fast` is the same code with its time constants cut to about a minute. `idle` is one burst and then quiet, `periodic` a 20 s burst every 2 minutes.
+
+| Approach | idle: reserved, MiB | idle: resizes | idle: pods replaced | idle: OOM kills | periodic: reserved, MiB | periodic: resizes | periodic: pods replaced | periodic: OOM kills |
+|---|---|---|---|---|---|---|---|---|
+| fixed | 768 [768-768] | 0 [0-0] | 0 | 0 | 768 [768-768] | 0 [0-0] | 0 | 0 |
+| enforce | 276 [275-276] | 2 [2-2] | 0 | 0 | 665 [665-666] | 8 [8-9] | 0 | 0 |
+| vpa-default | 768 [768-768] | 0 [0-0] | 0 | 0 | 768 [768-768] | 0 [0-0] | 0 | 0 |
+| vpa-fast | 538 [500-627] | 3 [1-3] | 0 | 0 | 600 [575-653] | 2 [1-6] | 0 | 0 |
+| vpa-fast-tuned | 229 [228-290] | 3 [1-4] | 0 | 0 | 561 [561-623] | 1 [0-1] | 0 | 0 |
 
 ## Latency and CPU
 
@@ -155,13 +167,6 @@ One policy over more and more small pods on one node, all bursting together ever
 | policy deleted while the operator is down | the finalizer waits; memory restored when it returns | yes | 0.9 s | 0/90 | 0.17 s | 0 |
 | invalid policy | rejected by the API server | yes | n/a | n/a | n/a | n/a |
 
-## Redis
+## redis
 
-The official `redis:8.8.6` image, unmodified, with `libreclaim.so` preloaded. About 300 MiB are written and deleted every 40 s, for 240 s, 3 pods per approach at the same time. "Small" is a stream of small GETs and SETs between bursts.
-
-| Approach | Reserved, MiB | Used, MiB | Small p99, ms | Small requests/s | Shrinks | Restarts | OOM kills | Marker keys kept |
-|---|---|---|---|---|---|---|---|---|
-| fixed | 768 [768-768] | 30 [28-35] | 0.21 [0.20-0.24] | 140908 [133559-143627] | 0 | 0 | 0 | 1000/1000 |
-| fixed-tuned | 768 [768-768] | 29 [28-30] | 0.22 [0.20-0.33] | 129937 [129663-135211] | 0 | 0 | 0 | 1000/1000 |
-| observe | 800 [800-800] | 28 [27-31] | 0.25 [0.21-0.29] | 124615 [118594-125011] | 0 | 0 | 0 | 1000/1000 |
-| enforce | 301 [300-304] | 30 [27-30] | 0.22 [0.21-0.23] | 122514 [122138-126798] | 36 | 0 | 0 | 1000/1000 |
+Not run.

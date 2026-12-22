@@ -76,6 +76,38 @@
   },
   "limitations": "One laptop and node, compressed time scale, synthetic traffic that favours resizing"
  },
+ "vpa": {
+  "values": {
+   "idle": {
+    "fixed": 768.0,
+    "enforce": 275.5,
+    "vpa-default": 768.0,
+    "vpa-fast": 537.7,
+    "vpa-fast-tuned": 229.3
+   },
+   "periodic": {
+    "fixed": 768.0,
+    "enforce": 664.9,
+    "vpa-default": 768.0,
+    "vpa-fast": 599.9,
+    "vpa-fast-tuned": 560.9
+   }
+  },
+  "source": "results/bench-vpa.json",
+  "calculation": "bench/report.py, function vpa()",
+  "command": "make benchmark-vpa report",
+  "baseline": "fixed",
+  "environment": {
+   "date": "2026-12-22T05:22:22-0600",
+   "git_commit": "d8b9ffea3d2862451b750339e27ae2ddfdbc114c",
+   "git_dirty": false,
+   "host_cpu": "Apple M5 Pro",
+   "vm_kernel": "6.8.0-117-generic",
+   "vm_cpus": 10,
+   "vm_memory_bytes": 14622380032
+  },
+  "limitations": "VPA is tuned far outside its intended time scale"
+ },
  "latency": {
   "values": {
    "requests": 1440000,
@@ -258,37 +290,5 @@
    "vm_memory_bytes": 14622380032
   },
   "limitations": "Injected in kind, one run each"
- },
- "redis": {
-  "values": {
-   "reserved_mib": {
-    "fixed": 768.0,
-    "fixed-tuned": 768.0,
-    "observe": 800.0,
-    "enforce": 301.32012534531816
-   },
-   "used_mib": {
-    "fixed": 30.3785996217222,
-    "fixed-tuned": 29.024182805850366,
-    "observe": 27.775144474210553,
-    "enforce": 29.728586817410164
-   },
-   "reserved_reduction_percent": 60.8,
-   "used_reduction_percent": 2.1
-  },
-  "source": "results/bench-redis.json",
-  "calculation": "bench/report.py, function redis()",
-  "command": "make benchmark-redis report",
-  "baseline": "fixed",
-  "environment": {
-   "date": "2026-12-22T04:58:33-0600",
-   "git_commit": "d8b9ffea3d2862451b750339e27ae2ddfdbc114c",
-   "git_dirty": false,
-   "host_cpu": "Apple M5 Pro",
-   "vm_kernel": "6.8.0-117-generic",
-   "vm_cpus": 10,
-   "vm_memory_bytes": 14622380032
-  },
-  "limitations": "One node, one write pattern"
  }
 }

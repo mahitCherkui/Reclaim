@@ -12,6 +12,10 @@ patterns in which a container was killed. The goal was at least 30%.
   to lower usage on the node, set `MALLOC_CONF` and stop there.
 - **On tuned jemalloc the purge has little left to do.** `enforce-tuned` reserves {memory[reserved_mean_over_patterns_mib][enforce-tuned]} MiB and `enforce` {memory[reserved_mean_over_patterns_mib][enforce]} MiB. With tuning, the gain comes from
   resizing quickly. [Experiment 3](../results/exp3.md) found the same with a resizer that never purges. Reclaim's own contribution is that it works without changing the allocator's settings, and that it resizes in seconds.
+- **A fast VPA on tuned jemalloc reserves less.** {vpa[idle][vpa-fast-tuned]} against {vpa[idle][enforce]} MiB when idle and {vpa[periodic][vpa-fast-tuned]} against {vpa[periodic][enforce]} MiB with periodic bursts. Both settings are open
+  source and need no sidecar. It is not a supported way to run VPA: its time constants are cut from days to about a minute. As shipped, VPA changed nothing in ten minutes ({vpa[idle][vpa-default]} MiB).
+  On default jemalloc the fast VPA was worse than Reclaim when idle ({vpa[idle][vpa-fast]} MiB) and better with periodic bursts ({vpa[periodic][vpa-fast]} MiB). Part of Reclaim's gap is its sidecar (32 MiB); the rest is that it raises the
+  request for every burst.
 - **`Follow` gets pods killed.** It was OOM killed {memory[oom_kills][enforce-follow]} times, and on average still reserved more ({memory[reserved_mean_over_patterns_mib][enforce-follow]} MiB) than `Fixed`. It did better only on the growing heap. Use it only for Guaranteed pods whose
   bursts build up slowly.
 - **CPU.** Reclaim cost {latency[change_percent_median][enforce][cpu]}% more CPU per request (median; the runs vary widely). The goal was under 2%. The sidecar's constant sampling is about half of it; purged pages that must be faulted

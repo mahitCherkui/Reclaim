@@ -108,8 +108,16 @@ Averages over all traffic patterns, MiB:
 
 ### Where it does not win
 
-See the [notes on the results](docs/performance.md#reading-the-results). In short: tuned jemalloc uses less memory on the node; on tuned jemalloc, a resizer
-that is just as fast does not need the purge; and `limitPolicy: Follow` gets pods killed when a burst is faster than the operator.
+See the [notes on the results](docs/performance.md#reading-the-results). In short:
+
+- Tuned jemalloc uses less memory on the node.
+- **Tuned jemalloc with a VPA whose time constants are cut to about a minute reserved less than Reclaim in both patterns we compared**, without a sidecar.
+  VPA is not meant to run that way, and as shipped it did not react within the ten-minute test. But if you can change `MALLOC_CONF`, try that pair first.
+- `limitPolicy: Follow` gets pods killed when a burst is faster than the operator.
+- Reclaim costs more CPU than we aimed for.
+
+What is left for Reclaim: services whose allocator settings you cannot or do not want to change, growth within a second or two of a burst, and undoing
+anything that goes wrong.
 
 ## Compared with
 
@@ -117,7 +125,7 @@ that is just as fast does not need the purge; and `limitPolicy: Follow` gets pod
 |---|---|---|---|---|
 | **Reclaim** | On demand | Yes | Seconds | Sidecar and `LD_PRELOAD` |
 | Tuned jemalloc | Continuously | No | Seconds | One variable |
-| [VPA](https://github.com/kubernetes/autoscaler/tree/master/vertical-pod-autoscaler) | No | Yes | Hours to days, by design | Nothing |
+| [VPA](https://github.com/kubernetes/autoscaler/tree/master/vertical-pod-autoscaler) | No | Yes | Hours to days, by design; about a minute if reconfigured | Nothing |
 
 VPA also handles CPU and every language. Details: [competitive analysis](docs/competitive-analysis.md).
 
