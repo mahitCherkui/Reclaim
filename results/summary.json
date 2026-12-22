@@ -1,0 +1,38 @@
+{
+ "memory": {
+  "reserved_reduction_percent": {
+   "periodic": 26.6,
+   "random": 10.5,
+   "sustained": 14.7,
+   "growing": 12.6,
+   "idle": 59.7,
+   "surge": 9.7
+  },
+  "reserved_mean_over_patterns_mib": {
+   "fixed": 768.0,
+   "fixed-tuned": 768.0,
+   "observe": 800.0,
+   "enforce": 596.9,
+   "enforce-follow": 618.4,
+   "enforce-tuned": 577.8
+  },
+  "enforce_vs_fixed_percent": 22.3,
+  "used_mean_over_patterns_mib": {
+   "fixed": 425.8,
+   "fixed-tuned": 178.2,
+   "observe": 421.1,
+   "enforce": 307.6,
+   "enforce-follow": 242.5,
+   "enforce-tuned": 178.6
+  },
+  "oom_kills": {
+   "fixed": 0,
+   "fixed-tuned": 0,
+   "observe": 0,
+   "enforce": 0,
+   "enforce-follow": 7,
+   "enforce-tuned": 0
+  },
+  "runs": 36
+ }
+}

@@ -18,9 +18,13 @@ func TestNeeded(t *testing.T) {
 	if got := (Usage{Current: 500, InactiveFile: 50, Reclaimable: 300}).Needed(); got != 150 {
 		t.Errorf("got %d, want 150", got)
 	}
-	// Dirty pages can exceed usage: jemalloc counts pages the kernel never backed.
-	if got := (Usage{Current: 100, Reclaimable: 300}).Needed(); got != 0 {
-		t.Errorf("got %d, want 0", got)
+	// jemalloc counts free pages the kernel never backed. Seen in a real run, in MiB.
+	if got := (Usage{Current: 640, Reclaimable: 612, Allocated: 67}).Needed(); got != 67 {
+		t.Errorf("got %d, want 67", got)
+	}
+	// Allocated but never touched memory is not in use.
+	if got := (Usage{Current: 100, InactiveFile: 10, Allocated: 5000}).Needed(); got != 90 {
+		t.Errorf("got %d, want 90", got)
 	}
 }
 
@@ -96,6 +100,15 @@ func TestHistoryGrowthRate(t *testing.T) {
 	h.Add(t0.Add(3*time.Second), 0)
 	if h.GrowthRate() != 100 {
 		t.Errorf("got %v, want 100", h.GrowthRate())
+	}
+}
+
+func TestReadingsMillisecondsApartAreNotSteepGrowth(t *testing.T) {
+	h := NewHistory(time.Minute, t0)
+	h.Add(t0, 41*mib)
+	h.Add(t0.Add(50*time.Millisecond), 77*mib)
+	if got := h.GrowthRate(); got != 36*mib {
+		t.Errorf("got %v MiB/s, want 36", got/mib)
 	}
 }
 

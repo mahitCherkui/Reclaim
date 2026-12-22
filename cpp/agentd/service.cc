@@ -112,6 +112,7 @@ grpc::Status AgentService::WatchPressure(grpc::ServerContext* context,
         event.set_has_heap(true);
         event.set_inactive_file_bytes(heap->stats.inactive_file);
         event.set_reclaimable_bytes(heap->stats.dirty + heap->stats.muzzy);
+        event.set_allocated_bytes(heap->stats.allocated);
       }
       event.set_current_bytes(usage->current);
       event.set_max_bytes(usage->max);

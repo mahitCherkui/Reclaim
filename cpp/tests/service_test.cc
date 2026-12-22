@@ -136,6 +136,7 @@ TEST_F(ServiceTest, WatchReportsACrossingAtOnceAndLimitsWatchers) {
   EXPECT_FALSE(e.above_watermark());
   EXPECT_TRUE(e.has_heap());
   EXPECT_EQ(e.reclaimable_bytes(), 3U * 65536);
+  EXPECT_GT(e.allocated_bytes(), 0U);
   EXPECT_EQ(e.inactive_file_bytes(), 4096U);
 
   grpc::ClientContext ctx2;

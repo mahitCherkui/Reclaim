@@ -2,11 +2,14 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"time"
 
@@ -18,6 +21,7 @@ const usage = `usage: reclaimctl [-addr host:port] [-tls-dir dir] <command>
   stats                print one reading
   purge                return unused allocator pages to the kernel
   watch [watermark]    stream usage; the watermark is in MiB
+  bench [n]            time n readings (default 1000)
 `
 
 func mib(v int64) string { return fmt.Sprintf("%.1f MiB", float64(v)/(1<<20)) }
@@ -53,6 +57,21 @@ func run() error {
 		return c.Watch(ctx, mark<<20, func(e agent.Event) {
 			fmt.Printf("%s usage %s above=%v\n", time.Now().Format("15:04:05.000"), mib(e.Current), e.Above)
 		})
+	case "bench":
+		n, err := strconv.Atoi(cmp.Or(flag.Arg(1), "1000"))
+		if err != nil || n < 1 {
+			return errors.New("bench needs a positive number")
+		}
+		took := make([]int64, n)
+		for i := range took {
+			start := time.Now()
+			if _, err := c.Stats(ctx); err != nil {
+				return err
+			}
+			took[i] = time.Since(start).Microseconds()
+		}
+		slices.Sort(took)
+		fmt.Printf("microseconds: p50 %d p99 %d\n", took[n/2], took[n*99/100])
 	default:
 		flag.Usage()
 		os.Exit(2)

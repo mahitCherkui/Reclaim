@@ -373,6 +373,7 @@ type PressureEvent struct {
 	HasHeap           bool   `protobuf:"varint,5,opt,name=has_heap,json=hasHeap,proto3" json:"has_heap,omitempty"`
 	InactiveFileBytes uint64 `protobuf:"varint,6,opt,name=inactive_file_bytes,json=inactiveFileBytes,proto3" json:"inactive_file_bytes,omitempty"`
 	ReclaimableBytes  uint64 `protobuf:"varint,7,opt,name=reclaimable_bytes,json=reclaimableBytes,proto3" json:"reclaimable_bytes,omitempty"`
+	AllocatedBytes    uint64 `protobuf:"varint,8,opt,name=allocated_bytes,json=allocatedBytes,proto3" json:"allocated_bytes,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -456,6 +457,13 @@ func (x *PressureEvent) GetReclaimableBytes() uint64 {
 	return 0
 }
 
+func (x *PressureEvent) GetAllocatedBytes() uint64 {
+	if x != nil {
+		return x.AllocatedBytes
+	}
+	return 0
+}
+
 var File_reclaim_v1_agent_proto protoreflect.FileDescriptor
 
 const file_reclaim_v1_agent_proto_rawDesc = "" +
@@ -494,7 +502,7 @@ const file_reclaim_v1_agent_proto_rawDesc = "" +
 	"\fWatchRequest\x12'\n" +
 	"\x0fwatermark_bytes\x18\x01 \x01(\x04R\x0ewatermarkBytes\x12\x1f\n" +
 	"\vinterval_ms\x18\x02 \x01(\rR\n" +
-	"intervalMs\"\x8f\x02\n" +
+	"intervalMs\"\xb8\x02\n" +
 	"\rPressureEvent\x12#\n" +
 	"\rcurrent_bytes\x18\x01 \x01(\x04R\fcurrentBytes\x12\x1b\n" +
 	"\tmax_bytes\x18\x02 \x01(\x04R\bmaxBytes\x12\x1b\n" +
@@ -502,7 +510,8 @@ const file_reclaim_v1_agent_proto_rawDesc = "" +
 	"\x0fabove_watermark\x18\x04 \x01(\bR\x0eaboveWatermark\x12\x19\n" +
 	"\bhas_heap\x18\x05 \x01(\bR\ahasHeap\x12.\n" +
 	"\x13inactive_file_bytes\x18\x06 \x01(\x04R\x11inactiveFileBytes\x12+\n" +
-	"\x11reclaimable_bytes\x18\a \x01(\x04R\x10reclaimableBytes2\xd4\x01\n" +
+	"\x11reclaimable_bytes\x18\a \x01(\x04R\x10reclaimableBytes\x12'\n" +
+	"\x0fallocated_bytes\x18\b \x01(\x04R\x0eallocatedBytes2\xd4\x01\n" +
 	"\fReclaimAgent\x12@\n" +
 	"\bGetStats\x12\x1b.reclaim.v1.GetStatsRequest\x1a\x17.reclaim.v1.MemoryStats\x12:\n" +
 	"\x05Purge\x12\x18.reclaim.v1.PurgeRequest\x1a\x17.reclaim.v1.PurgeResult\x12F\n" +

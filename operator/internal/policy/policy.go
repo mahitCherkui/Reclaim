@@ -10,16 +10,23 @@ import (
 // Round is the granularity of targets, so tiny changes do not look like new ones.
 const Round = 1 << 20
 
+// minRateSpan is the shortest time, in seconds, over which growth is measured.
+const minRateSpan = 1.0
+
 // Usage is one reading from the agent, in bytes.
 type Usage struct {
 	Current      int64 // memory.current
 	InactiveFile int64 // page cache the kernel can drop
 	Reclaimable  int64 // dirty + muzzy allocator pages
+	Allocated    int64 // bytes the application holds
 }
 
-// Needed is the memory the container would still use after a purge.
+// Needed is the memory the container would still use after a purge. jemalloc also counts free
+// pages the kernel never backed, so subtracting them can go too far: never below what the
+// application holds, as far as that is backed itself.
 func (u Usage) Needed() int64 {
-	return max(0, u.Current-u.InactiveFile-u.Reclaimable)
+	used := max(0, u.Current-u.InactiveFile)
+	return max(used-u.Reclaimable, min(u.Allocated, used))
 }
 
 // Bounds are the limits a policy sets.
@@ -73,7 +80,8 @@ func (h *History) Add(now time.Time, needed int64) {
 		if dt <= 0 {
 			return
 		}
-		if rate := float64(needed-h.last.needed) / dt; rate > h.growth || now.Sub(h.growthAt) > h.window {
+		// Readings can be milliseconds apart, where noise would look like a steep climb.
+		if rate := float64(needed-h.last.needed) / max(dt, minRateSpan); rate > h.growth || now.Sub(h.growthAt) > h.window {
 			h.growth, h.growthAt = max(0, rate), now
 		}
 	}

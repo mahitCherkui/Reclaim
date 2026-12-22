@@ -60,4 +60,5 @@ message PressureEvent {
   bool has_heap = 5;
   uint64 inactive_file_bytes = 6;
   uint64 reclaimable_bytes = 7;
+  uint64 allocated_bytes = 8;
 }

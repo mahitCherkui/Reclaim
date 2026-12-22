@@ -38,7 +38,7 @@ func (fakeServer) Purge(_ context.Context, r *agentpb.PurgeRequest) (*agentpb.Pu
 }
 
 func (fakeServer) WatchPressure(r *agentpb.WatchRequest, s grpc.ServerStreamingServer[agentpb.PressureEvent]) error {
-	_ = s.Send(&agentpb.PressureEvent{CurrentBytes: 7, HasHeap: true, ReclaimableBytes: 3})
+	_ = s.Send(&agentpb.PressureEvent{CurrentBytes: 7, HasHeap: true, ReclaimableBytes: 3, AllocatedBytes: 2})
 	_ = s.Send(&agentpb.PressureEvent{CurrentBytes: r.GetWatermarkBytes(), MaxBytes: math.MaxUint64, AboveWatermark: true})
 	return nil
 }
@@ -151,7 +151,7 @@ func TestCalls(t *testing.T) {
 	if err := c.Watch(t.Context(), 42, func(e Event) { got = append(got, e) }); err == nil {
 		t.Error("a watch that ends must say why")
 	}
-	if len(got) != 2 || got[0].Heap == nil || got[0].Heap.Reclaimable != 3 || got[1].Current != 42 || !got[1].Above || got[1].Heap != nil {
+	if len(got) != 2 || got[0].Heap == nil || got[0].Heap.Reclaimable != 3 || got[0].Heap.Allocated != 2 || got[1].Current != 42 || !got[1].Above || got[1].Heap != nil {
 		t.Errorf("events = %+v", got)
 	}
 }

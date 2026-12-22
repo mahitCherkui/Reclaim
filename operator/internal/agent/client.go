@@ -30,7 +30,6 @@ const callTimeout = 5 * time.Second
 type Stats struct {
 	policy.Usage
 	Limit     int64 // math.MaxInt64 when unlimited
-	Allocated int64
 	Resident  int64
 	OOMKills  int64
 	Processes int
@@ -124,9 +123,9 @@ func (c *client) Stats(ctx context.Context) (Stats, error) {
 			Current:      signed(r.GetCurrentBytes()),
 			InactiveFile: signed(r.GetInactiveFileBytes()),
 			Reclaimable:  signed(r.GetDirtyBytes() + r.GetMuzzyBytes()),
+			Allocated:    signed(r.GetAllocatedBytes()),
 		},
 		Limit:     signed(r.GetMaxBytes()),
-		Allocated: signed(r.GetAllocatedBytes()),
 		Resident:  signed(r.GetResidentBytes()),
 		OOMKills:  signed(r.GetOomKills()),
 		Processes: int(r.GetProcesses()),
@@ -167,7 +166,7 @@ func (c *client) Watch(ctx context.Context, watermark int64, onEvent func(Event)
 			OOMKills: signed(e.GetOomKills()), Above: e.GetAboveWatermark()}
 		if e.GetHasHeap() {
 			ev.Heap = &policy.Usage{Current: ev.Current, InactiveFile: signed(e.GetInactiveFileBytes()),
-				Reclaimable: signed(e.GetReclaimableBytes())}
+				Reclaimable: signed(e.GetReclaimableBytes()), Allocated: signed(e.GetAllocatedBytes())}
 		}
 		onEvent(ev)
 	}

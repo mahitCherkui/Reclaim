@@ -51,7 +51,7 @@ func (a *fakeAgent) Stats(context.Context) (agent.Stats, error) {
 	if a.down {
 		return agent.Stats{}, errors.New("down")
 	}
-	return agent.Stats{Usage: policy.Usage{Current: a.live + a.dirty, Reclaimable: a.dirty}, Allocated: a.live}, nil
+	return agent.Stats{Usage: policy.Usage{Current: a.live + a.dirty, Reclaimable: a.dirty, Allocated: a.live}}, nil
 }
 
 func (a *fakeAgent) Purge(_ context.Context, id string) (agent.PurgeResult, error) {

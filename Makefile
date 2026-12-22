@@ -148,8 +148,11 @@ vulncheck: ## Look for known vulnerabilities in the Go code
 	cd operator && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 	cd loadgen && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
-.PHONY: benchmark benchmark-memory benchmark-latency benchmark-reliability benchmark-scale benchmark-faults benchmark-redis benchmark-vpa
-benchmark: benchmark-memory benchmark-latency benchmark-reliability benchmark-scale benchmark-faults benchmark-redis benchmark-vpa report ## Every benchmark (needs `make install`; ~2 h)
+.PHONY: benchmark benchmark-overhead benchmark-memory benchmark-latency benchmark-reliability benchmark-scale benchmark-faults benchmark-redis benchmark-vpa
+benchmark: benchmark-overhead benchmark-memory benchmark-latency benchmark-reliability benchmark-scale benchmark-faults benchmark-redis benchmark-vpa report ## Every benchmark (needs `make install`; ~2 h)
+benchmark-overhead: images ## Cost of one reading and of purges by size (~1 min, no cluster)
+	printf 'FROM reclaim/agentd:dev\nCOPY --from=reclaim/burstd:dev /usr/local /usr/local\nENV LD_LIBRARY_PATH=/usr/local/lib\n' | docker build -q -t reclaim/bench-overhead:dev -
+	python3 bench/overhead.py
 benchmark-memory: ## Reserved and used memory per approach and traffic pattern (~40 min)
 	python3 bench/memory.py --seconds 150
 benchmark-latency: ## Cost to a busy service (~10 min)
