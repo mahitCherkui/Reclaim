@@ -9,6 +9,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(RECLAIM_BUILD_TESTS "Build unit and integration tests" ON)
 set(RECLAIM_SANITIZE "" CACHE STRING "Sanitizers, e.g. address,undefined or thread")
 
+option(RECLAIM_FUZZ "Build libFuzzer targets (needs clang)" OFF)
+
 find_package(Threads REQUIRED)
 add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror)
 if(RECLAIM_SANITIZE)
@@ -16,8 +18,24 @@ if(RECLAIM_SANITIZE)
   add_link_options(-fsanitize=${RECLAIM_SANITIZE})
 endif()
 
+if(RECLAIM_FUZZ)
+  # Coverage for all our code, not only the target, or the fuzzer is blind.
+  add_compile_options(-fsanitize=fuzzer-no-link)
+endif()
+
+add_subdirectory(libreclaim)
+option(RECLAIM_BUILD_AGENT "Build the gRPC sidecar" ON)
+if(RECLAIM_BUILD_AGENT)
+  add_subdirectory(agentd)
+endif()
+
 # burstd calls mallctl directly, so it is skipped in sanitizer builds, which
 # replace the allocator.
 if(NOT RECLAIM_SANITIZE)
   add_subdirectory(burstd)
+endif()
+
+if(RECLAIM_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
 endif()

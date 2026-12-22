@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+package reclaim.v1;
+
+option go_package = "github.com/mahitCherkui/reclaim/operator/internal/agentpb;agentpb";
+
+// Served by the sidecar next to one target container.
+service ReclaimAgent {
+  // Heap and cgroup statistics. FAILED_PRECONDITION if no process with jemalloc is connected.
+  rpc GetStats(GetStatsRequest) returns (MemoryStats);
+  // Returns unused allocator pages to the kernel. Repeating a request_id returns the first
+  // result without purging again. RESOURCE_EXHAUSTED if called more often than allowed.
+  rpc Purge(PurgeRequest) returns (PurgeResult);
+  // Streams container usage: at once when it crosses the watermark, and as a heartbeat otherwise.
+  rpc WatchPressure(WatchRequest) returns (stream PressureEvent);
+}
+
+message GetStatsRequest {}
+
+message MemoryStats {
+  // cgroup, for the whole container
+  uint64 current_bytes = 1;
+  uint64 max_bytes = 2;  // UINT64_MAX when unlimited
+  uint64 anon_bytes = 3;
+  uint64 inactive_file_bytes = 4;
+  uint64 oom_kills = 5;
+  uint64 psi_some_avg10_centi = 6;  // percent x 100
+  uint64 psi_some_total_us = 7;
+  // jemalloc, summed over connected processes
+  uint64 allocated_bytes = 8;
+  uint64 active_bytes = 9;
+  uint64 resident_bytes = 10;
+  uint64 dirty_bytes = 11;
+  uint64 muzzy_bytes = 12;
+  uint32 processes = 13;
+}
+
+message PurgeRequest {
+  string request_id = 1;  // required, 1-64 characters
+}
+
+message PurgeResult {
+  uint64 before_bytes = 1;  // container usage
+  uint64 after_bytes = 2;
+  uint64 duration_us = 3;
+  bool replayed = 4;  // true when request_id had already been served
+}
+
+message WatchRequest {
+  uint64 watermark_bytes = 1;  // 0 sends heartbeats only
+  uint32 interval_ms = 2;      // sampling period, clamped to 10-1000; 0 means 50
+}
+
+message PressureEvent {
+  uint64 current_bytes = 1;
+  uint64 max_bytes = 2;
+  uint64 oom_kills = 3;
+  bool above_watermark = 4;
+}

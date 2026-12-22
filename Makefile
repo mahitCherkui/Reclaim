@@ -1,5 +1,6 @@
 include versions.env
 export
+COMMA := ,
 
 DOCKER_BUILD = docker build -f deploy/docker/Dockerfile \
 	--build-arg JEMALLOC_VERSION=$(JEMALLOC_VERSION) --build-arg JEMALLOC_SHA256=$(JEMALLOC_SHA256) \
@@ -49,3 +50,18 @@ phase1-report: ## Rebuild results/phase1.md from the raw data
 exp3: burstd-image cluster-up ## Experiment 3: reserved memory, prototype controller (~4 min)
 	kind load docker-image reclaim/burstd:dev --name $(CLUSTER_NAME)
 	python3 experiments/exp3.py
+
+CPP_BUILD = cmake -S cpp -B cpp/build-$(1) -G Ninja $(2) >/dev/null && cmake --build cpp/build-$(1)
+CTEST = ctest --output-on-failure -j8 --test-dir
+
+.PHONY: test-cpp test-asan test-tsan fuzz
+test-cpp: ## C++ unit and integration tests
+	$(DEV_RUN) sh -c '$(call CPP_BUILD,release,-DCMAKE_BUILD_TYPE=RelWithDebInfo) && $(CTEST) cpp/build-release'
+test-asan: ## C++ unit tests with AddressSanitizer, LeakSanitizer and UBSan
+	$(DEV_RUN) sh -c '$(call CPP_BUILD,asan,-DCMAKE_BUILD_TYPE=Debug -DRECLAIM_SANITIZE=address$(COMMA)undefined) && $(CTEST) cpp/build-asan'
+# TSan cannot map its shadow memory with 33-bit address randomization, so turn that off.
+test-tsan: ## C++ unit tests with ThreadSanitizer
+	$(subst --rm,--rm --security-opt seccomp=unconfined,$(DEV_RUN)) setarch -R sh -c '$(call CPP_BUILD,tsan,-DCMAKE_BUILD_TYPE=Debug -DRECLAIM_SANITIZE=thread) && $(CTEST) cpp/build-tsan'
+FUZZ_SECONDS ?= 30
+fuzz: ## Fuzz the socket parser (FUZZ_SECONDS=30)
+	$(DEV_RUN) sh -c '$(call CPP_BUILD,fuzz,-DCMAKE_CXX_COMPILER=clang++ -DRECLAIM_FUZZ=ON -DRECLAIM_SANITIZE=address$(COMMA)undefined) --target server_fuzz && cpp/build-fuzz/tests/server_fuzz -max_total_time=$(FUZZ_SECONDS) -max_len=1024 -verbosity=0 -print_final_stats=1'
