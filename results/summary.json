@@ -102,8 +102,81 @@
    "2048": 47.0
   }
  },
+ "reliability": {
+  "fixed": {
+   "cycles_started": 1200.0,
+   "shrinks_applied": 1200.0,
+   "stopped_before_resizing": 0,
+   "failed_resizes": 0.0,
+   "applied_percent_of_resizes": 100.0,
+   "applied_percent_of_cycles": 100.0,
+   "grows": 1181.0,
+   "oom_kills": 0,
+   "restarts": 0,
+   "requests": 109200,
+   "failed_requests": 0,
+   "by_reason": {}
+  },
+  "follow": {
+   "cycles_started": 102.0,
+   "shrinks_applied": 99.0,
+   "stopped_before_resizing": 1.0,
+   "failed_resizes": 2.0,
+   "applied_percent_of_resizes": 98.02,
+   "applied_percent_of_cycles": 97.06,
+   "grows": 242.0,
+   "oom_kills": 0,
+   "restarts": 0,
+   "requests": 18200,
+   "failed_requests": 0,
+   "by_reason": {
+    "grow:ResizeError": 4.0,
+    "shrink:ResizeError": 2.0,
+    "shrink:UsageAboveTarget": 1.0
+   }
+  }
+ },
+ "scale": {
+  "pods": 130,
+  "managed": 130.0,
+  "seconds": 100.04497312498279,
+  "bursts": 650,
+  "failed_bursts": 0,
+  "shrinks": 504.0,
+  "grows": 539.0,
+  "failed_resizes": 0.0,
+  "reconciles_per_s": 14.933284035506677,
+  "reconcile_s": {
+   "0.5": 0.022915584415584417,
+   "0.99": 0.14514999999999986
+  },
+  "grow_patch_s": {
+   "0.5": 1.2148502994011976,
+   "0.99": 2.533022784810127
+  },
+  "restarts": 0,
+  "cpu_cores": 0.2077065878566457,
+  "memory_mib": 106.73046875,
+  "resizes_per_min": 625.5186847001391
+ },
  "faults": {
   "scenarios": 15,
   "passed": 15
+ },
+ "redis": {
+  "reserved_mib": {
+   "fixed": 768.0,
+   "fixed-tuned": 768.0,
+   "observe": 800.0,
+   "enforce": 301.32012534531816
+  },
+  "used_mib": {
+   "fixed": 30.3785996217222,
+   "fixed-tuned": 29.024182805850366,
+   "observe": 27.775144474210553,
+   "enforce": 29.728586817410164
+  },
+  "reserved_reduction_percent": 60.8,
+  "used_reduction_percent": 2.1
  }
 }

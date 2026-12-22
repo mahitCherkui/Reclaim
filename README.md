@@ -84,9 +84,13 @@ All on one laptop, with time compressed. Compare the approaches with each other,
 | Goal, set before measuring | Hoped for | Measured | Met |
 |---|---|---|---|
 | Less reserved memory than fixed sizing, sidecar included | 30 to 50% | 29.8% on average over 7 traffic patterns (6% to 62%) | **no** |
+| Resizes that Kubernetes applied | 99% or more | 100.0% (1200 of 1200). Counting shrinks the operator stopped itself: 100.0% of 1200 | yes |
+| Shrink cycles in one run | 1,000 or more | 1,299 | yes |
+| Restarts and OOM kills in that run | 0 | default `Fixed`: 0 and 0; `Follow`: 0 and 0 | yes |
 | Extra CPU per request | under 2% | +6.0% | **no** |
 | Extra p99 latency | under 5% | -0.8% | yes |
 | Requests in the latency test | 1,000,000 or more | 1,440,000, of which 360,000 with Reclaim enforcing; 0 failed | yes |
+| Pods managed at once | 100 or more | 130 on one node | yes |
 | Fault scenarios handled as expected | 10 or more | 15 of 15 | yes |
 
 Averages over all traffic patterns, MiB:

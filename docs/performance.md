@@ -104,13 +104,27 @@ A full reading takes 148 us (p50) and 201 us (p99) over 3,000 calls, from the cl
 | 1024 | 979 [971-989] | 25.3 [25.0-27.6] |
 | 2048 | 1970 [1937-2000] | 47.0 [46.0-51.6] |
 
-## reliability
+## Endurance
 
-Not run.
+900 s of bursts every 18 s on the same pods. `fixed` uses instant bursts with `limitPolicy: Fixed`, `follow` uses bursts that build up over 3 s with `Follow`. *Stopped before resizing* means the operator purged, measured, and decided that a resize was not safe or not worth it. *Failed resizes* were sent to Kubernetes and not applied in time.
 
-## scale
+| Policy | Pods | Shrinks applied | Stopped before resizing | Failed resizes | Applied, of resizes / of all cycles | Growths | OOM kills | Restarts | Requests | Failed requests | Purged, GiB | Shrink p50 / p99, ms | Growth patch p50 / p99, ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| fixed | 24 | 1200 | 0 | 0 | 100.0% / 100.0% | 1181 | 0 | 0 | 109,200 | 0 | 223 | 115 / 318 | 15 / 71 |
+| follow | 4 | 99 | 1 | 2 | 98.02% / 97.06% | 242 | 0 | 0 | 18,200 | 0 | 37 | 35 / 18756 | 8 / 35 |
 
-Not run.
+By reason: follow grow:ResizeError 4, follow shrink:ResizeError 2, follow shrink:UsageAboveTarget 1.
+
+## Scale
+
+One policy over more and more small pods on one node, all bursting together every 20 s. The node runs out before the operator does, so this is a lower bound.
+
+| Pods | Managed | Resizes/min | Failed resizes | Reconcile p50 / p99, ms | Growth patch p50 / p99, ms | Operator CPU, cores | Operator memory, MiB | Restarts | Failed bursts |
+|---|---|---|---|---|---|---|---|---|---|
+| 25 | 25 | 150 | 0 | 5 / 107 | 55 / 158 | 0.026 | 63 | 0 | 0/125 |
+| 50 | 50 | 300 | 0 | 10 / 175 | 340 / 1013 | 0.062 | 74 | 0 | 0/250 |
+| 100 | 100 | 488 | 0 | 18 / 100 | 1682 / 2542 | 0.152 | 93 | 0 | 0/500 |
+| 130 | 130 | 626 | 0 | 23 / 145 | 1215 / 2533 | 0.208 | 107 | 0 | 0/650 |
 
 ## Faults
 
@@ -118,22 +132,29 @@ Not run.
 
 | Fault | Expected | Happened | Recovery | Failed probes | Longest gap | Service restarts |
 |---|---|---|---|---|---|---|
-| sidecar crash | restarts alone; the next burst still grows the pod | yes | 1.2 s | 0/62 | 0.28 s | 0 |
-| agent frozen | after agentTimeout the pod gets its original memory back | yes | 12.0 s | 0/175 | 0.25 s | 0 |
-| slow metrics | short silences change nothing | yes | 0.1 s | 0/246 | 0.27 s | 0 |
-| library unreachable | no blind shrink; original memory back; shrinks again once fixed | yes | 6.0 s | 0/173 | 0.27 s | 0 |
-| memory spike after a shrink | no OOM kill (limit never moved); request grows | yes | 0.4 s | 0/50 | 0.24 s | 0 |
+| sidecar crash | restarts alone; the next burst still grows the pod | yes | 1.2 s | 0/63 | 0.25 s | 0 |
+| agent frozen | after agentTimeout the pod gets its original memory back | yes | 12.0 s | 0/176 | 0.25 s | 0 |
+| slow metrics | short silences change nothing | yes | 0.1 s | 0/245 | 0.25 s | 0 |
+| library unreachable | no blind shrink; original memory back; shrinks again once fixed | yes | 6.1 s | 0/174 | 0.26 s | 0 |
+| memory spike after a shrink | no OOM kill (limit never moved); request grows | yes | 0.3 s | 0/50 | 0.25 s | 0 |
 | unsupported allocator | never resized; status says why | yes | n/a | n/a | n/a | 0 |
-| resize by someone else | accepted, no fight | yes | 0.1 s | 0/92 | 0.17 s | 0 |
-| page cache above the target | the shrink is refused, retried with backoff, and works once the cache is gone | yes | 40.0 s | 0/370 | 0.17 s | 0 |
-| pod deleted mid-cycle | the new pod is managed from scratch | yes | 5.9 s | 0/50 | 0.16 s | 0 |
-| operator crash mid-resize | a new operator resumes from saved status | yes | 11.0 s | 0/129 | 0.16 s | 0 |
-| network cut to agents | original memory back; shrinks again when the network returns | yes | 7.9 s | 0/186 | 0.16 s | 0 |
-| API server frozen 30 s | the service is unaffected; the operator recovers | yes | 24.8 s | 0/567 | 0.17 s | 0 |
-| node full, growth impossible | the service keeps running inside its limit; growth reported as blocked | yes | 16.4 s | 0/168 | 0.16 s | 0 |
-| policy deleted while the operator is down | the finalizer waits; memory restored when it returns | yes | 0.9 s | 0/91 | 0.16 s | 0 |
+| resize by someone else | accepted, no fight | yes | n/a | 0/93 | 0.17 s | 0 |
+| page cache above the target | the shrink is refused, retried with backoff, and works once the cache is gone | yes | 9.8 s | 0/161 | 0.21 s | 0 |
+| pod deleted mid-cycle | the new pod is managed from scratch | yes | 5.9 s | 0/50 | 0.22 s | 0 |
+| operator crash mid-resize | a new operator resumes from saved status | yes | 11.0 s | 0/119 | 0.16 s | 0 |
+| network cut to agents | original memory back; shrinks again when the network returns | yes | 8.0 s | 0/186 | 0.18 s | 0 |
+| API server frozen 30 s | the service is unaffected; the operator recovers | yes | 25.8 s | 0/556 | 0.17 s | 0 |
+| node full, growth impossible | the service keeps running inside its limit; growth reported as blocked | yes | 16.6 s | 0/161 | 0.22 s | 0 |
+| policy deleted while the operator is down | the finalizer waits; memory restored when it returns | yes | 0.9 s | 0/90 | 0.17 s | 0 |
 | invalid policy | rejected by the API server | yes | n/a | n/a | n/a | n/a |
 
-## redis
+## Redis
 
-Not run.
+The official `redis:8.8.6` image, unmodified, with `libreclaim.so` preloaded. About 300 MiB are written and deleted every 40 s, for 240 s, 3 pods per approach at the same time. "Small" is a stream of small GETs and SETs between bursts.
+
+| Approach | Reserved, MiB | Used, MiB | Small p99, ms | Small requests/s | Shrinks | Restarts | OOM kills | Marker keys kept |
+|---|---|---|---|---|---|---|---|---|
+| fixed | 768 [768-768] | 30 [28-35] | 0.21 [0.20-0.24] | 140908 [133559-143627] | 0 | 0 | 0 | 1000/1000 |
+| fixed-tuned | 768 [768-768] | 29 [28-30] | 0.22 [0.20-0.33] | 129937 [129663-135211] | 0 | 0 | 0 | 1000/1000 |
+| observe | 800 [800-800] | 28 [27-31] | 0.25 [0.21-0.29] | 124615 [118594-125011] | 0 | 0 | 0 | 1000/1000 |
+| enforce | 301 [300-304] | 30 [27-30] | 0.22 [0.21-0.23] | 122514 [122138-126798] | 36 | 0 | 0 | 1000/1000 |
