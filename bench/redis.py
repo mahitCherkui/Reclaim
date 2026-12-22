@@ -28,6 +28,20 @@ echo "markers,$($R -n 1 eval 'local n=0 for i=1,1000 do if redis.call("GET","m".
 """
 
 
+def speed(rounds=8):
+    """Throughput and latency of one server at a time. The main phase runs every server at once, so its speeds mostly show contention."""
+    out, arms = [], list(ARMS)
+    kubectl("-n", NS, "run", "speed", f"--image={IMAGE}", "--image-pull-policy=IfNotPresent", "--restart=Never", "--command", "--", "sleep", "3600")
+    kubectl("-n", NS, "wait", "--for=condition=Ready", "pod/speed", "--timeout=60s")
+    for r in range(rounds):
+        for arm in arms[r % len(arms):] + arms[:r % len(arms)]:
+            text = kubectl("-n", NS, "exec", "speed", "--", "redis-benchmark", "-h", f"{arm}-0", "-p", "8080", "--csv", "-t", "set,get", "-n", "300000", "-c", "16")
+            for line in text.splitlines()[1:]:
+                x = line.replace('"', "").split(",")
+                out.append({"arm": arm, "round": r, "test": x[0], "rps": float(x[1]), "p50_ms": float(x[4]), "p99_ms": float(x[6])})
+    return out
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--reps", type=int, default=3)
@@ -70,6 +84,7 @@ def main():
                 kubectl("-n", NS, "wait", "--for=jsonpath={.status.phase}=Succeeded", f"pod/{name}-load", f"--timeout={a.seconds + 120}s")
             stop.set()
         series, after = sampler.finish(), operator_metrics()
+        alone = speed()
         for name, arm in names.items():
             lines = [x.replace('"', "").split(",") for x in kubectl("-n", NS, "logs", f"{name}-load").splitlines()]
             # redis-benchmark --csv: test, rps, avg, min, p50, p95, p99, max (ms)
@@ -80,7 +95,7 @@ def main():
                              small=[{"test": x[1], "rps": float(x[2]), "p50_ms": float(x[5]), "p99_ms": float(x[7])} for x in lines if x[0] == "small"],
                              shrinks=total(after, "reclaim_resizes_total", policy=name, direction="shrink", result="applied"), cpu_s=cost["cpu_s"],
                              used=[(round(x), round(y)) for x, y in used[name]]))
-    save(a.out, {"environment": env, "parameters": {"image": IMAGE, "seconds": a.seconds, "reps": a.reps}, "runs": runs})
+    save(a.out, {"environment": env, "parameters": {"image": IMAGE, "seconds": a.seconds, "reps": a.reps}, "runs": runs, "speed": alone})
     for arm in ARMS:
         r = [x for x in runs if x["arm"] == arm]
         say(f"{arm:12} reserved {spread([x['reserved_avg'] for x in r], '{:.0f}')} used {spread([x['used_avg'] for x in r], '{:.0f}')} small p99 "

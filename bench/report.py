@@ -219,6 +219,14 @@ def redis(d):
           [[a, spread(get(a, lambda r: r["reserved_avg"]), "{:.0f}"), spread(get(a, lambda r: r["used_avg"]), "{:.0f}"), spread(get(a, lambda r: med([x["p99_ms"] for x in r["small"]])), "{:.2f}"),
             spread(get(a, lambda r: med([x["rps"] for x in r["small"]])), "{:.0f}"), f"{sum(get(a, lambda r: r['shrinks'])):.0f}", sum(get(a, lambda r: r["restarts"])), sum(get(a, lambda r: r["oom_kills"])),
             f"{min(get(a, lambda r: r['markers']))}/1000"] for a in arms])
+    if d.get("speed"):
+        pick = lambda a, t, k: [x[k] for x in d["speed"] if x["arm"] == a and x["test"] == t]
+        base = lambda a, t: [100 * (x["rps"] / next(y["rps"] for y in d["speed"] if (y["arm"], y["test"], y["round"]) == ("fixed", t, x["round"])) - 1) for x in d["speed"] if x["arm"] == a and x["test"] == t]
+        out.append("In the table above all servers run at once, so its speeds show contention more than cost. One server at a time, 300,000 requests per sample, order rotated:\n")
+        table(["Approach", "SET requests/s", "GET requests/s", "SET against `fixed`", "GET against `fixed`", "SET p99, ms", "GET p99, ms"],
+              [[a, spread(pick(a, "SET", "rps"), "{:.0f}"), spread(pick(a, "GET", "rps"), "{:.0f}"), spread(base(a, "SET"), "{:+.1f}") + " %", spread(base(a, "GET"), "{:+.1f}") + " %",
+                spread(pick(a, "SET", "p99_ms"), "{:.2f}"), spread(pick(a, "GET", "p99_ms"), "{:.2f}")] for a in arms])
+        summary["redis_speed_change_percent"] = {a: {t: round(med(base(a, t)), 1) for t in ("SET", "GET")} for a in arms if a != "fixed"}
     m = {a: med(get(a, lambda r: r["reserved_avg"])) for a in arms}
     u = {a: med(get(a, lambda r: r["used_avg"])) for a in arms}
     summary["redis"] = {"reserved_mib": m, "used_mib": u, "reserved_reduction_percent": round(100 * (1 - m["enforce"] / m["fixed"]), 1), "used_reduction_percent": round(100 * (1 - u["enforce"] / u["fixed"]), 1)}

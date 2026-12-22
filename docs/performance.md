@@ -25,6 +25,13 @@ patterns in which a container was killed. The goal was at least 30%.
 
 **Reclaim does not prevent OOM kills.** In the `fragment` pattern, default jemalloc outgrows the 768 MiB limit once per run, with or without Reclaim. Tuned jemalloc does not.
 
+**`Follow` can look safe.** In the endurance run below it had no OOM kill. An [earlier, identical run](../results/history) had one. Do not read one clean run as proof.
+
+**Growth slows when many pods burst together.** With 130 pods bursting at the same moment on one node, a growth request took about 1.2 s at the median. The time is
+spent in the API server, not in the operator. With `Fixed` that only delays the reservation.
+
+**Redis returns memory by itself.** Its used memory is the same in every row, because it runs jemalloc's background thread. The saving there comes from resizing alone.
+
 ## Memory
 
 Every approach serves the same traffic at the same time: 64 MiB live, bursts of 400 to 600 MiB, 150 s, 3 runs. Cells are the median [lowest-highest] of the time average, in MiB. Reserved memory includes the sidecar (32 MiB). Policy windows are shortened to 15s, and the traffic with them.
