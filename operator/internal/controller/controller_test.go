@@ -330,6 +330,18 @@ func TestPodTakenOverIsRestoredOnce(t *testing.T) {
 }
 
 func TestOOMKilledContainerGetsMemoryBack(t *testing.T) {
+	for name, term := range map[string]corev1.ContainerStateTerminated{
+		"reported":   {Reason: "OOMKilled", ExitCode: 137},
+		"unreported": {Reason: "Error", ExitCode: 137},
+	} {
+		t.Run(name, func(t *testing.T) { testKilled(t, term, "a 263 263", "a 1024 1024") })
+	}
+	t.Run("crash", func(t *testing.T) {
+		testKilled(t, corev1.ContainerStateTerminated{Reason: "Error", ExitCode: 139}, "a 263 263")
+	})
+}
+
+func testKilled(t *testing.T, term corev1.ContainerStateTerminated, want ...string) {
 	h, _ := one(t, func(s *reclaimv1.ReclaimPolicySpec) { s.LimitPolicy = reclaimv1.LimitFollow })
 	h.run(14, true)
 	var pod corev1.Pod
@@ -337,12 +349,12 @@ func TestOOMKilledContainerGetsMemoryBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	pod.Status.ContainerStatuses[0].RestartCount = 1
-	pod.Status.ContainerStatuses[0].LastTerminationState.Terminated = &corev1.ContainerStateTerminated{Reason: "OOMKilled"}
+	pod.Status.ContainerStatuses[0].LastTerminationState.Terminated = &term
 	if err := h.c.Status().Update(h.ctx, &pod); err != nil {
 		t.Fatal(err)
 	}
 	h.reconcile()
-	h.wantPatches("a 263 263", "a 1024 1024")
+	h.wantPatches(want...)
 }
 
 func TestShrinksAreStaggered(t *testing.T) {

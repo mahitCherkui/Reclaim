@@ -52,9 +52,27 @@ Not run.
 
 Not run.
 
-## faults
+## Faults
 
-Not run.
+15 of 15 scenarios behaved as expected. The probe sends a request to the service every 100 ms throughout.
+
+| Fault | Expected | Happened | Recovery | Failed probes | Longest gap | Service restarts |
+|---|---|---|---|---|---|---|
+| sidecar crash | restarts alone; the next burst still grows the pod | yes | 1.2 s | 0/62 | 0.28 s | 0 |
+| agent frozen | after agentTimeout the pod gets its original memory back | yes | 12.0 s | 0/175 | 0.25 s | 0 |
+| slow metrics | short silences change nothing | yes | 0.1 s | 0/246 | 0.27 s | 0 |
+| library unreachable | no blind shrink; original memory back; shrinks again once fixed | yes | 6.0 s | 0/173 | 0.27 s | 0 |
+| memory spike after a shrink | no OOM kill (limit never moved); request grows | yes | 0.4 s | 0/50 | 0.24 s | 0 |
+| unsupported allocator | never resized; status says why | yes | n/a | n/a | n/a | 0 |
+| resize by someone else | accepted, no fight | yes | 0.1 s | 0/92 | 0.17 s | 0 |
+| page cache above the target | the shrink is refused, retried with backoff, and works once the cache is gone | yes | 40.0 s | 0/370 | 0.17 s | 0 |
+| pod deleted mid-cycle | the new pod is managed from scratch | yes | 5.9 s | 0/50 | 0.16 s | 0 |
+| operator crash mid-resize | a new operator resumes from saved status | yes | 11.0 s | 0/129 | 0.16 s | 0 |
+| network cut to agents | original memory back; shrinks again when the network returns | yes | 7.9 s | 0/186 | 0.16 s | 0 |
+| API server frozen 30 s | the service is unaffected; the operator recovers | yes | 24.8 s | 0/567 | 0.17 s | 0 |
+| node full, growth impossible | the service keeps running inside its limit; growth reported as blocked | yes | 16.4 s | 0/168 | 0.16 s | 0 |
+| policy deleted while the operator is down | the finalizer waits; memory restored when it returns | yes | 0.9 s | 0/91 | 0.16 s | 0 |
+| invalid policy | rejected by the API server | yes | n/a | n/a | n/a | n/a |
 
 ## redis
 

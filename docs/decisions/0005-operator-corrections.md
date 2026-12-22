@@ -13,3 +13,4 @@ Each of these was found by a test or a benchmark on a real cluster, not by readi
 | Reliability benchmark | A second, larger growth during a pending one was counted as a blocked growth | Only a refusal counts as blocked | None |
 | VPA benchmark | metrics-server exits when its resolution equals its kubelet timeout | The benchmark sets both | None |
 | Code review | A shrunk pod that a VPA or an older policy took over stayed small, and nothing grew it | Its original size is restored once, then forgotten | It is large until the new owner acts |
+| Reliability benchmark | A container was OOM killed (kernel log), but Kubernetes reported only exit code 137, so its memory was not given back and the benchmark counted no kill | Exit code 137 is treated as an OOM kill | A SIGKILL for another reason, such as a failed liveness probe, also restores memory and counts in `reclaim_oom_kills_total` |

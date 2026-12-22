@@ -72,5 +72,25 @@
    "vm_memory_bytes": 14622380032
   },
   "limitations": "Without TLS, in one container"
+ },
+ "faults": {
+  "values": {
+   "scenarios": 15,
+   "passed": 15
+  },
+  "source": "results/bench-faults.json",
+  "calculation": "bench/report.py, function faults()",
+  "command": "make benchmark-faults report",
+  "baseline": "none",
+  "environment": {
+   "date": "2026-12-22T03:54:11-0600",
+   "git_commit": "462fd373923e2e22234515d2931a784790e0f21c",
+   "git_dirty": false,
+   "host_cpu": "Apple M5 Pro",
+   "vm_kernel": "6.8.0-117-generic",
+   "vm_cpus": 10,
+   "vm_memory_bytes": 14622380032
+  },
+  "limitations": "Injected in kind, one run each"
  }
 }

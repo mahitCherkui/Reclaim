@@ -134,7 +134,9 @@ class Sampler(threading.Thread):
                 restarts = sum(c["restartCount"] for c in p["status"].get("containerStatuses", []))
                 # The cgroup's own counter restarts with the container, so read the reason from the status.
                 for c in p["status"].get("containerStatuses", []):
-                    if (c.get("lastState", {}).get("terminated") or {}).get("reason") == "OOMKilled":
+                    # Kubernetes sometimes misses an OOM kill and reports only SIGKILL. Nothing else here kills servers.
+                    ended = c.get("lastState", {}).get("terminated") or {}
+                    if ended.get("reason") == "OOMKilled" or ended.get("exitCode") == 137:
                         self.oom.setdefault(p["metadata"]["labels"]["app"], set()).add((p["metadata"]["name"], c["name"], c["restartCount"]))
                 self.series.setdefault(p["metadata"]["labels"]["app"], []).append((now, reserved(p), restarts, p["metadata"]["name"]))
 

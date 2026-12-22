@@ -35,7 +35,7 @@ var (
 	mFreed       = counter("freed_bytes_total", "Bytes by which usage fell across purges.")
 	mResizes     = counter("resizes_total", "Finished resizes.", "direction", "result")
 	mRefusals    = counter("refusals_total", "Times a pod became unmanageable, by reason.", "reason")
-	mOOM         = counter("oom_kills_total", "OOM kills seen in managed containers.")
+	mOOM         = counter("oom_kills_total", "OOM kills seen in managed containers, including SIGKILLs that Kubernetes gave no reason for.")
 	mRestarts    = counter("restarts_total", "Restarts seen in managed containers, for any reason.")
 	mSaved       = counter("reserved_saved_byte_seconds_total", "Integral over time of original request minus current request.")
 	mAgentErrors = counter("agent_errors_total", "Failed agent calls.", "call")

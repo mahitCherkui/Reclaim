@@ -380,6 +380,13 @@ func (t *tracker) grow(ctx context.Context, request, target int64, reason string
 	return true
 }
 
+// outOfMemory reports whether a container was, or may have been, OOM killed. containerd learns of
+// a kill from an event that does not always arrive. Kubernetes then reports only that the
+// container died of SIGKILL, and giving memory back needlessly is the smaller mistake.
+func outOfMemory(term *corev1.ContainerStateTerminated) bool {
+	return term != nil && (term.Reason == "OOMKilled" || term.ExitCode == 137)
+}
+
 // noteRestart gives memory back to a container that was OOM killed, which would otherwise
 // restart into the same small limit. Callers hold mu.
 func (t *tracker) noteRestart(ctx context.Context) {
@@ -390,7 +397,7 @@ func (t *tracker) noteRestart(ctx context.Context) {
 	mRestarts.WithLabelValues(t.policy.Namespace, t.policy.Name).Add(float64(st.RestartCount - t.restarts))
 	t.restarts = st.RestartCount
 	t.oomKills = 0 // The counter belongs to the old cgroup.
-	if term := st.LastTerminationState.Terminated; term == nil || term.Reason != "OOMKilled" {
+	if !outOfMemory(st.LastTerminationState.Terminated) {
 		return
 	}
 	mOOM.WithLabelValues(t.policy.Namespace, t.policy.Name).Inc()
