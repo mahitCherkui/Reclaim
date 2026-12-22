@@ -167,6 +167,22 @@ One policy over more and more small pods on one node, all bursting together ever
 | policy deleted while the operator is down | the finalizer waits; memory restored when it returns | yes | 0.9 s | 0/90 | 0.17 s | 0 |
 | invalid policy | rejected by the API server | yes | n/a | n/a | n/a | n/a |
 
-## redis
+## Redis
 
-Not run.
+The official `redis:8.8.6` image, unmodified, with `libreclaim.so` preloaded. About 300 MiB are written and deleted every 40 s, for 240 s, 3 pods per approach at the same time. "Small" is a stream of small GETs and SETs between bursts.
+
+| Approach | Reserved, MiB | Used, MiB | Small p99, ms | Small requests/s | Shrinks | Restarts | OOM kills | Marker keys kept |
+|---|---|---|---|---|---|---|---|---|
+| fixed | 768 [768-768] | 27 [22-27] | 0.28 [0.11-0.35] | 121596 [120614-227280] | 0 | 0 | 0 | 1000/1000 |
+| fixed-tuned | 768 [768-768] | 25 [23-28] | 0.19 [0.11-0.26] | 133785 [127545-227273] | 0 | 0 | 0 | 1000/1000 |
+| observe | 800 [800-800] | 26 [26-28] | 0.24 [0.24-0.27] | 121591 [120303-123290] | 0 | 0 | 0 | 1000/1000 |
+| enforce | 302 [299-305] | 27 [25-29] | 0.23 [0.21-0.24] | 114614 [114451-117651] | 37 | 0 | 0 | 1000/1000 |
+
+In the table above all servers run at once, so its speeds show contention more than cost. One server at a time, 300,000 requests per sample, order rotated:
+
+| Approach | SET requests/s | GET requests/s | SET against `fixed` | GET against `fixed` | SET p99, ms | GET p99, ms |
+|---|---|---|---|---|---|---|
+| fixed | 240577 [217707-244499] | 238664 [219941-246103] | +0.0 [+0.0-+0.0] % | +0.0 [+0.0-+0.0] % | 0.07 [0.06-0.16] | 0.07 [0.06-0.14] |
+| fixed-tuned | 239235 [235849-240577] | 239139 [229885-241546] | -0.6 [-2.3-+9.1] % | +0.2 [-3.8-+9.4] % | 0.07 [0.07-0.10] | 0.07 [0.06-0.10] |
+| observe | 237812 [226074-244499] | 238664 [232558-242915] | -1.3 [-6.3-+12.3] % | -0.2 [-1.8-+10.4] % | 0.08 [0.07-0.17] | 0.07 [0.07-0.09] |
+| enforce | 240867 [232019-245298] | 239617 [230592-241935] | +0.1 [-1.6-+11.5] % | +0.1 [-2.9-+9.9] % | 0.07 [0.07-0.08] | 0.07 [0.06-0.10] |

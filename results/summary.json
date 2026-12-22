@@ -178,5 +178,35 @@
  "faults": {
   "scenarios": 15,
   "passed": 15
+ },
+ "redis_speed_change_percent": {
+  "fixed-tuned": {
+   "SET": -0.6,
+   "GET": 0.2
+  },
+  "observe": {
+   "SET": -1.3,
+   "GET": -0.2
+  },
+  "enforce": {
+   "SET": 0.1,
+   "GET": 0.1
+  }
+ },
+ "redis": {
+  "reserved_mib": {
+   "fixed": 768.0000000000001,
+   "fixed-tuned": 768.0000000000001,
+   "observe": 800.0,
+   "enforce": 302.21758876961195
+  },
+  "used_mib": {
+   "fixed": 27.014928225533755,
+   "fixed-tuned": 25.33325234748413,
+   "observe": 26.368052948383063,
+   "enforce": 27.196494114985406
+  },
+  "reserved_reduction_percent": 60.6,
+  "used_reduction_percent": -0.7
  }
 }

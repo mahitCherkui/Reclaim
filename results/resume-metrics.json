@@ -290,5 +290,37 @@
    "vm_memory_bytes": 14622380032
   },
   "limitations": "Injected in kind, one run each"
+ },
+ "redis": {
+  "values": {
+   "reserved_mib": {
+    "fixed": 768.0000000000001,
+    "fixed-tuned": 768.0000000000001,
+    "observe": 800.0,
+    "enforce": 302.21758876961195
+   },
+   "used_mib": {
+    "fixed": 27.014928225533755,
+    "fixed-tuned": 25.33325234748413,
+    "observe": 26.368052948383063,
+    "enforce": 27.196494114985406
+   },
+   "reserved_reduction_percent": 60.6,
+   "used_reduction_percent": -0.7
+  },
+  "source": "results/bench-redis.json",
+  "calculation": "bench/report.py, function redis()",
+  "command": "make benchmark-redis report",
+  "baseline": "fixed",
+  "environment": {
+   "date": "2026-12-22T05:53:39-0600",
+   "git_commit": "a03b3e8d68f0fbd6f85c4f71dbf9d6394516dcab",
+   "git_dirty": false,
+   "host_cpu": "Apple M5 Pro",
+   "vm_kernel": "6.8.0-117-generic",
+   "vm_cpus": 10,
+   "vm_memory_bytes": 14622380032
+  },
+  "limitations": "One node, one write pattern"
  }
 }
