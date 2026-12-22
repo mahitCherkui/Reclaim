@@ -9,6 +9,10 @@ hold, one every 6 s) followed by 60 s of quiet. 64 MiB stays live throughout.
   usage-default  resizer driven by memory.current, default jemalloc
   usage-tuned    the same resizer, background_thread:true,dirty_decay_ms:1000
   aware-default  resizer driven by live memory, purges before a shrink, default jemalloc
+  aware-request  the same, but only the request moves; the limit stays at 768 MiB
+
+Version 2. Version 1 (results/history/exp3-v1.md) had no cooldown after growing and shrank
+pods again in the middle of a burst. The rules below are unchanged.
 
 All resizers share the same timing, headroom and growth rule. Reserved memory is what
 the scheduler counts: the largest of the requested, allocated and applied values, so a
@@ -31,15 +35,16 @@ import traceback
 from common import CONTEXT, MIB, RESULTS, environment, http, kubectl, med, save, spread
 
 ARMS = {
-    "fixed": ("", None),
-    "usage-default": ("", "usage"),
-    "usage-tuned": ("background_thread:true,dirty_decay_ms:1000", "usage"),
-    "aware-default": ("", "aware"),
+    "fixed": ("", None, True),
+    "usage-default": ("", "usage", True),
+    "usage-tuned": ("background_thread:true,dirty_decay_ms:1000", "usage", True),
+    "aware-default": ("", "aware", True),
+    "aware-request": ("", "aware", False),
 }
 LIVE_MB, BURST_MB, MAX_MB, MIN_MB = 64, 400, 768, 192
 CYCLES, BURSTS, BURST_EVERY_S, QUIET_S = 2, 5, 6, 60
 POLL_S, WINDOW_S, HEADROOM, GROW_AT = 0.5, 15, 1.2, 0.7
-REPS, BATCH = 4, 8
+COOLDOWN_S, REPS, BATCH = 15, 4, 10
 IMAGE, PORT = "reclaim/burstd:dev", 18903
 PODS = f"http://127.0.0.1:{PORT}/api/v1/namespaces/default/pods"
 
@@ -49,8 +54,9 @@ def mib(quantity):
     return float(quantity[:-2]) * units[quantity[-2:]] if quantity[-2:] in units else float(quantity) / MIB
 
 
-def resources(mb):
-    return {"requests": {"memory": f"{mb}Mi"}, "limits": {"memory": f"{mb}Mi"}}
+def resources(mb, limit_follows=True):
+    return {"requests": {"memory": f"{mb}Mi"},
+            "limits": {"memory": f"{mb if limit_follows else MAX_MB}Mi"}}
 
 
 def traffic(base, stop, errors):
@@ -69,7 +75,7 @@ def traffic(base, stop, errors):
 
 
 def run(arm, rep):
-    malloc_conf, mode = ARMS[arm]
+    malloc_conf, mode, limit_follows = ARMS[arm]
     name = f"exp3-{arm}-{rep}"
     url, base = f"{PODS}/{name}", f"{PODS}/{name}:8080/proxy"
     kubectl("delete", "pod", name, "--ignore-not-found", "--wait")
@@ -93,7 +99,7 @@ def run(arm, rep):
         stop, errors = threading.Event(), []
         threading.Thread(target=traffic, args=(base, stop, errors), daemon=True).start()
         want, history, series, resizes = MAX_MB, [], [], 0
-        start = last = time.monotonic()
+        start = last = grown = time.monotonic()
         while not stop.is_set():
             time.sleep(POLL_S)
             now = time.monotonic()
@@ -119,7 +125,8 @@ def run(arm, rep):
             target = want
             if needed > GROW_AT * want:
                 target = MAX_MB
-            elif now - start > WINDOW_S:
+                grown = now  # Still busy: restart the cooldown.
+            elif now - start > WINDOW_S and now - grown > COOLDOWN_S:
                 ideal = min(MAX_MB, max(MIN_MB, int(max(v for _, v in history) * HEADROOM)))
                 if ideal < 0.9 * want:
                     target = ideal
@@ -127,9 +134,10 @@ def run(arm, rep):
                 if target < want and mode == "aware":
                     http("POST", base + "/purge")
                 status, body = http("PATCH", url + "/resize", {"spec": {"containers": [
-                    {"name": "burstd", "resources": resources(target)}]}},
+                    {"name": "burstd", "resources": resources(target, limit_follows)}]}},
                     "application/strategic-merge-patch+json")
                 if status == 200:
+                    grown = now if target > want else grown
                     want, resizes = target, resizes + 1
         total = sum(x["dt"] for x in series)
         return dict(arm=arm, rep=rep, resizes=resizes, errors=errors, series=series,
@@ -159,7 +167,7 @@ def main():
         proxy.terminate()
     save("exp3.json", {"environment": env, "runs": runs, "parameters": {
         k: globals()[k] for k in ("LIVE_MB", "BURST_MB", "MAX_MB", "MIN_MB", "CYCLES", "BURSTS", "BURST_EVERY_S",
-                                  "QUIET_S", "POLL_S", "WINDOW_S", "HEADROOM", "GROW_AT", "REPS", "BATCH")}})
+                                  "QUIET_S", "POLL_S", "COOLDOWN_S", "WINDOW_S", "HEADROOM", "GROW_AT", "REPS", "BATCH")}})
     r = {a: [x for x in runs if x["arm"] == a] for a in ARMS}
     reserved = {a: [x["reserved_avg"] for x in r[a]] for a in ARMS}
     bad = sum(x["restarts"] + x["oom"] for x in r["aware-default"])
