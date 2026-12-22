@@ -80,6 +80,12 @@ Sequence diagrams and the state machine are in [architecture](docs/architecture.
 All on one laptop, with time compressed. Compare the approaches with each other, not with other machines. Full tables with ranges: [performance](docs/performance.md).
 
 <!-- results: written by `make report` -->
+
+| Goal, set before measuring | Hoped for | Measured | Met |
+|---|---|---|---|
+| Extra CPU per request | under 2% | +6.0% | **no** |
+| Extra p99 latency | under 5% | -0.8% | yes |
+| Requests in the latency test | 1,000,000 or more | 1,440,000, of which 360,000 with Reclaim enforcing; 0 failed | yes |
 <!-- end of results -->
 
 `fixed` is request = limit = 768 MiB. `tuned` adds the jemalloc setting above. `follow` also lowers the limit. More in [how the benchmarks work](docs/benchmarking.md).

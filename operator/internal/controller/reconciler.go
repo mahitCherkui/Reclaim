@@ -169,12 +169,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	r.keepOnly(req.NamespacedName, keep)
 
-	// In Observe mode every pod gets its original size back. In Enforce mode only those that a
-	// changed selector left behind do, because nothing would grow them any more.
+	// In Observe mode every pod gets its original size back. In Enforce mode only those that this
+	// policy no longer manages do, because nothing would grow them any more.
 	if err := r.restore(ctx, &p, func(uid string) bool {
-		return p.Spec.Mode == reclaimv1.ModeEnforce && slices.ContainsFunc(pods, func(pod *corev1.Pod) bool { return string(pod.UID) == uid })
+		return p.Spec.Mode == reclaimv1.ModeEnforce && keep[types.UID(uid)]
 	}); err != nil {
 		return ctrl.Result{}, err
+	}
+	for i := range states {
+		if managed[i] == nil { // Restored once. From now on its size is somebody else's choice.
+			states[i].OriginalRequest, states[i].OriginalLimit = nil, nil
+		}
 	}
 
 	// Shrinks already under way hold a slot, wherever they are in the machine.

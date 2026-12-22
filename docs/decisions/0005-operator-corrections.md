@@ -12,3 +12,4 @@ Each of these was found by a test or a benchmark on a real cluster, not by readi
 | Reliability benchmark | A 3 s cooldown ran into the agent's 5 s purge limit and showed up as failed purges | The API rejects a cooldown under 5 s | None in practice; the default is 2 minutes |
 | Reliability benchmark | A second, larger growth during a pending one was counted as a blocked growth | Only a refusal counts as blocked | None |
 | VPA benchmark | metrics-server exits when its resolution equals its kubelet timeout | The benchmark sets both | None |
+| Code review | A shrunk pod that a VPA or an older policy took over stayed small, and nothing grew it | Its original size is restored once, then forgotten | It is large until the new owner acts |

@@ -1,38 +1,44 @@
 {
- "memory": {
-  "reserved_reduction_percent": {
-   "periodic": 26.6,
-   "random": 10.5,
-   "sustained": 14.7,
-   "growing": 12.6,
-   "idle": 59.7,
-   "surge": 9.7
+ "latency": {
+  "requests": 1440000,
+  "failed": 0,
+  "operator": {
+   "cpu_cores": 0.003333333333333336,
+   "memory_mib": 47.7578125
   },
-  "reserved_mean_over_patterns_mib": {
-   "fixed": 768.0,
-   "fixed-tuned": 768.0,
-   "observe": 800.0,
-   "enforce": 596.9,
-   "enforce-follow": 618.4,
-   "enforce-tuned": 577.8
+  "change_percent_median": {
+   "fixed-tuned": {
+    "p50": -0.3,
+    "p99": -0.1,
+    "p999": -4.2,
+    "cpu": 0.3
+   },
+   "observe": {
+    "p50": -1.0,
+    "p99": 0.3,
+    "p999": 28.7,
+    "cpu": 2.1
+   },
+   "enforce": {
+    "p50": -0.5,
+    "p99": -0.8,
+    "p999": -5.4,
+    "cpu": 6.0
+   }
   },
-  "enforce_vs_fixed_percent": 22.3,
-  "used_mean_over_patterns_mib": {
-   "fixed": 425.8,
-   "fixed-tuned": 178.2,
-   "observe": 421.1,
-   "enforce": 307.6,
-   "enforce-follow": 242.5,
-   "enforce-tuned": 178.6
+  "sidecar_cpu_cores": 0.0022,
+  "sidecar_memory_mib": 5.8
+ },
+ "overhead": {
+  "get_stats_us": {
+   "p50": 148.0,
+   "p99": 201.0
   },
-  "oom_kills": {
-   "fixed": 0,
-   "fixed-tuned": 0,
-   "observe": 0,
-   "enforce": 0,
-   "enforce-follow": 7,
-   "enforce-tuned": 0
-  },
-  "runs": 36
+  "purge_ms": {
+   "64": 2.7,
+   "256": 7.9,
+   "1024": 25.3,
+   "2048": 47.0
+  }
  }
 }

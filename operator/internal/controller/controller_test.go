@@ -302,6 +302,33 @@ func TestNarrowingTheSelectorRestoresPodsLeftBehind(t *testing.T) {
 	h.wantPatches(shrunk, "a 1024 1024")
 }
 
+func TestPodTakenOverIsRestoredOnce(t *testing.T) {
+	h, _ := one(t, nil)
+	h.run(14, true)
+	h.wantPatches(shrunk)
+	older := testPolicy(nil)
+	older.Name, older.CreationTimestamp = "older", metav1.Unix(1, 0)
+	if err := h.c.Create(h.ctx, older); err != nil {
+		t.Fatal(err)
+	}
+	h.run(3, true)
+	h.wantPatches(shrunk, "a 1024 1024")
+	if s := h.state("a"); s.Phase != "Refused" || s.OriginalRequest != nil {
+		t.Errorf("state %+v", s)
+	}
+	// The new owner may now choose any size.
+	var pod corev1.Pod
+	if err := h.c.Get(h.ctx, types.NamespacedName{Namespace: "ns", Name: "a"}, &pod); err != nil {
+		t.Fatal(err)
+	}
+	pod.Spec.Containers[0].Resources.Requests[corev1.ResourceMemory] = *bytesQuantity(500 * mib)
+	if err := h.c.Update(h.ctx, &pod); err != nil {
+		t.Fatal(err)
+	}
+	h.run(5, true)
+	h.wantPatches(shrunk, "a 1024 1024")
+}
+
 func TestOOMKilledContainerGetsMemoryBack(t *testing.T) {
 	h, _ := one(t, func(s *reclaimv1.ReclaimPolicySpec) { s.LimitPolicy = reclaimv1.LimitFollow })
 	h.run(14, true)
