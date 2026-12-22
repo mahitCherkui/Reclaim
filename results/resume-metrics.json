@@ -1,4 +1,81 @@
 {
+ "memory": {
+  "values": {
+   "reserved_reduction_percent": {
+    "periodic": 35.5,
+    "random": 33.7,
+    "sustained": 14.3,
+    "growing": 5.6,
+    "idle": 62.4,
+    "surge": 24.1,
+    "fragment": 32.6
+   },
+   "reserved_mean_over_patterns_mib": {
+    "fixed": 768.0,
+    "fixed-tuned": 768.0,
+    "observe": 800.0,
+    "enforce": 539.4,
+    "enforce-follow": 588.1,
+    "enforce-tuned": 540.8
+   },
+   "enforce_vs_fixed_percent": 29.8,
+   "patterns_with_kills_in_fixed_or_enforce": [
+    "fragment"
+   ],
+   "oom_kills_by_pattern": {
+    "fixed": {
+     "fragment": 3
+    },
+    "fixed-tuned": {},
+    "observe": {
+     "fragment": 3
+    },
+    "enforce": {
+     "fragment": 3
+    },
+    "enforce-follow": {
+     "periodic": 6,
+     "random": 4,
+     "sustained": 4,
+     "surge": 6,
+     "fragment": 5
+    },
+    "enforce-tuned": {}
+   },
+   "enforce_vs_fixed_percent_without_those": 29.3,
+   "used_mean_over_patterns_mib": {
+    "fixed": 444.9,
+    "fixed-tuned": 193.3,
+    "observe": 451.1,
+    "enforce": 279.4,
+    "enforce-follow": 236.8,
+    "enforce-tuned": 193.7
+   },
+   "oom_kills": {
+    "fixed": 3,
+    "fixed-tuned": 0,
+    "observe": 3,
+    "enforce": 3,
+    "enforce-follow": 25,
+    "enforce-tuned": 0
+   },
+   "runs": 126
+  },
+  "source": "results/bench-memory.json",
+  "calculation": "bench/report.py, function memory()",
+  "command": "make benchmark-memory report",
+  "baseline": "fixed",
+  "environment": {
+   "date": "2026-12-22T04:17:37-0600",
+   "git_commit": "d8b9ffea3d2862451b750339e27ae2ddfdbc114c",
+   "git_dirty": false,
+   "host_cpu": "Apple M5 Pro",
+   "vm_kernel": "6.8.0-117-generic",
+   "vm_cpus": 10,
+   "vm_memory_bytes": 14622380032
+  },
+  "limitations": "One laptop and node, compressed time scale, synthetic traffic that favours resizing"
+ },
  "latency": {
   "values": {
    "requests": 1440000,

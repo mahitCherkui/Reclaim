@@ -83,10 +83,19 @@ All on one laptop, with time compressed. Compare the approaches with each other,
 
 | Goal, set before measuring | Hoped for | Measured | Met |
 |---|---|---|---|
+| Less reserved memory than fixed sizing, sidecar included | 30 to 50% | 29.8% on average over 7 traffic patterns (6% to 62%) | **no** |
 | Extra CPU per request | under 2% | +6.0% | **no** |
 | Extra p99 latency | under 5% | -0.8% | yes |
 | Requests in the latency test | 1,000,000 or more | 1,440,000, of which 360,000 with Reclaim enforcing; 0 failed | yes |
 | Fault scenarios handled as expected | 10 or more | 15 of 15 | yes |
+
+Averages over all traffic patterns, MiB:
+
+| | `fixed` | `fixed-tuned` | `observe` | `enforce` | `enforce-follow` | `enforce-tuned` |
+|---|---|---|---|---|---|---|
+| Reserved, with sidecar | 768 | 768 | 800 | 539 | 588 | 541 |
+| Used | 445 | 193 | 451 | 279 | 237 | 194 |
+| OOM kills | 3 | 0 | 3 | 3 | 25 | 0 |
 <!-- end of results -->
 
 `fixed` is request = limit = 768 MiB. `tuned` adds the jemalloc setting above. `follow` also lowers the limit. More in [how the benchmarks work](docs/benchmarking.md).

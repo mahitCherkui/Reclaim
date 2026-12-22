@@ -107,15 +107,22 @@ def memory(d):
     bars("memory-reserved.svg", "Reserved memory by traffic pattern", [(p, [(a, med(v), min(v), max(v)) for a in arms if a not in ("observe", "fixed-tuned")
          for v in [get(a, p, "reserved_avg")]]) for p in patterns], "MiB, time average, median of runs; whiskers show the range. fixed-tuned equals fixed. Lower is better.")
     saved = {p: 100 * (1 - med(get("enforce", p, "reserved_avg")) / med(get("fixed", p, "reserved_avg"))) for p in patterns}
-    one = lambda a: [statistics.mean(r["reserved_avg"] for r in runs if r["arm"] == a and r["rep"] == rep) for rep in sorted({r["rep"] for r in runs})]
+    one = lambda a, skip=(): [statistics.mean(r["reserved_avg"] for r in runs if r["arm"] == a and r["rep"] == rep and r["pattern"] not in skip) for rep in sorted({r["rep"] for r in runs})]
+    # A killed container restarts small, which would flatter whoever was killed.
+    killed = {p for p in patterns if any(r["oom_kills"] for r in runs if r["pattern"] == p and r["arm"] in ("fixed", "enforce"))}
+    kills = {a: {p: n for p in patterns if (n := sum(r["oom_kills"] for r in runs if r["arm"] == a and r["pattern"] == p))} for a in arms}
+    out.append("OOM kills by traffic: " + "; ".join(f"`{a}` " + ", ".join(f"{p} {n}" for p, n in k.items()) for a, k in kills.items() if k) + ".\n")
     summary["memory"] = {"reserved_reduction_percent": {k: round(v, 1) for k, v in saved.items()},
                          "reserved_mean_over_patterns_mib": {a: round(med(one(a)), 1) for a in arms},
                          "enforce_vs_fixed_percent": round(100 * (1 - med(one("enforce")) / med(one("fixed"))), 1),
+                         "patterns_with_kills_in_fixed_or_enforce": sorted(killed), "oom_kills_by_pattern": kills,
+                         "enforce_vs_fixed_percent_without_those": round(100 * (1 - med(one("enforce", killed)) / med(one("fixed", killed))), 1),
                          "used_mean_over_patterns_mib": {a: round(statistics.mean(med(get(a, p, "used_avg")) for p in patterns), 1) for a in arms},
                          "oom_kills": {a: sum(r["oom_kills"] for r in runs if r["arm"] == a) for a in arms}, "runs": len(runs)}
-    r = next(x for x in runs if x["arm"] == "enforce" and x["pattern"] == "periodic")
-    f = next(x for x in runs if x["arm"] == "fixed" and x["pattern"] == "periodic")
-    lines("memory-timeline.svg", "One service, a 400 MiB burst every 45 s", "MiB", [("Reserved without Reclaim", COLOR["fixed"], f["series"]),
+    mine = sorted((x for x in runs if x["arm"] == "enforce" and x["pattern"] == "periodic"), key=lambda x: x["reserved_avg"])
+    r = mine[len(mine) // 2]
+    f = next(x for x in runs if x["arm"] == "fixed" and x["pattern"] == "periodic" and x["rep"] == r["rep"])
+    lines("memory-timeline.svg", "One service, a 400 MiB burst every 45 s (median run)", "MiB", [("Reserved without Reclaim", COLOR["fixed"], f["series"]),
           ("Reserved with Reclaim", COLOR["enforce"], r["series"]), ("Used with Reclaim", COLOR["vpa-default"], r["used"])], step=("Reserved without Reclaim", "Reserved with Reclaim"))
 
 
@@ -233,7 +240,7 @@ def scorecard(data):
     if "memory" in summary:
         m = summary["memory"]
         each = m["reserved_reduction_percent"]
-        rows.append(("Less reserved memory than fixed sizing, sidecar included", "30 to 50%", f"{m['enforce_vs_fixed_percent']:.0f}% on average over {len(each)} traffic patterns ({min(each.values()):.0f}% to {max(each.values()):.0f}%)",
+        rows.append(("Less reserved memory than fixed sizing, sidecar included", "30 to 50%", f"{m['enforce_vs_fixed_percent']}% on average over {len(each)} traffic patterns ({min(each.values()):.0f}% to {max(each.values()):.0f}%)",
                      m["enforce_vs_fixed_percent"] >= 30))
     if "reliability" in summary:
         r = summary["reliability"]["fixed"]
@@ -301,13 +308,17 @@ def main():
                 f"{env.get('host_cpu', env['host'])}, Linux {env['vm_kernel']} VM with {env['vm_cpus']} CPUs and {env['vm_memory_bytes'] / 2**30:.1f} GiB, "
                 f"{env['versions']['KIND_NODE_IMAGE'].split('@')[0]}, jemalloc {env['versions']['JEMALLOC_VERSION']}. One laptop and one node: compare the approaches with each other, not with other machines.\n"])
     notes = ROOT / "docs/performance-notes.md"
-    if notes.exists():
-        out.append(notes.read_text())
+    at = len(out)
     for k, fn in SECTIONS.items():
         if data[k]:
             fn(data[k])
         else:
             out.append(f"## {k}\n\nNot run.\n")
+    if notes.exists():  # Numbers in the notes come from the summary: {memory[used_mean_over_patterns_mib][fixed]}
+        try:
+            out.insert(at, notes.read_text().format(**summary))
+        except KeyError as e:
+            print("notes left out, no data for", e)
     (ROOT / "docs/performance.md").write_text("\n".join(out).rstrip() + "\n")
     (RESULTS / "summary.json").write_text(json.dumps(summary, indent=1) + "\n")
     readme(data)

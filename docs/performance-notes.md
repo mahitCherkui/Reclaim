@@ -1,0 +1,20 @@
+## Reading the results
+
+**Where Reclaim helps.** With bursts and quiet periods it lowers reserved memory a lot: {memory[reserved_reduction_percent][idle]}% when a service goes idle after one burst,
+{memory[reserved_reduction_percent][periodic]}% with a burst every 45 s. Over all traffic patterns the average is {memory[enforce_vs_fixed_percent]}%, and {memory[enforce_vs_fixed_percent_without_those]}% without the
+patterns in which a container was killed. The goal was at least 30%.
+
+**Where it helps little.** Memory that is really in use cannot be given back: {memory[reserved_reduction_percent][sustained]}% with sustained load, {memory[reserved_reduction_percent][growing]}% when the live heap grows.
+
+**Where it loses.**
+
+- **Used memory.** Tuned jemalloc alone holds {memory[used_mean_over_patterns_mib][fixed-tuned]} MiB on average, against {memory[used_mean_over_patterns_mib][enforce]} MiB with Reclaim on default jemalloc. If you only want
+  to lower usage on the node, set `MALLOC_CONF` and stop there.
+- **On tuned jemalloc the purge has little left to do.** `enforce-tuned` reserves {memory[reserved_mean_over_patterns_mib][enforce-tuned]} MiB and `enforce` {memory[reserved_mean_over_patterns_mib][enforce]} MiB. With tuning, the gain comes from
+  resizing quickly. [Experiment 3](../results/exp3.md) found the same with a resizer that never purges. Reclaim's own contribution is that it works without changing the allocator's settings, and that it resizes in seconds.
+- **`Follow` gets pods killed.** It was OOM killed {memory[oom_kills][enforce-follow]} times, and on average still reserved more ({memory[reserved_mean_over_patterns_mib][enforce-follow]} MiB) than `Fixed`. It did better only on the growing heap. Use it only for Guaranteed pods whose
+  bursts build up slowly.
+- **CPU.** Reclaim cost {latency[change_percent_median][enforce][cpu]}% more CPU per request (median; the runs vary widely). The goal was under 2%. The sidecar's constant sampling is about half of it; purged pages that must be faulted
+  in again are the likely rest.
+
+**Reclaim does not prevent OOM kills.** In the `fragment` pattern, default jemalloc outgrows the 768 MiB limit once per run, with or without Reclaim. Tuned jemalloc does not.
