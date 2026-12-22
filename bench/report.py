@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Builds docs/performance.md, the charts and results/summary.json from the raw results. Computes nothing by hand.
+"""Builds docs/performance.md, the charts, the results in README.md, results/summary.json and results/resume-metrics.json
+from the raw results. No number is typed by hand.
 
 Missing result files are reported as not run, never filled in.
 """
@@ -226,6 +227,70 @@ def vpa(d):
     summary["vpa"] = {p: {a: round(med(get(a, p, "reserved_avg")), 1) for a in arms} for p in pats}
 
 
+def scorecard(data):
+    """The goals set before measuring, against what was measured: (goal, hoped for, measured, met)."""
+    rows = []
+    if "memory" in summary:
+        m = summary["memory"]
+        each = m["reserved_reduction_percent"]
+        rows.append(("Less reserved memory than fixed sizing, sidecar included", "30 to 50%", f"{m['enforce_vs_fixed_percent']:.0f}% on average over {len(each)} traffic patterns ({min(each.values()):.0f}% to {max(each.values()):.0f}%)",
+                     m["enforce_vs_fixed_percent"] >= 30))
+    if "reliability" in summary:
+        r = summary["reliability"]["fixed"]
+        ran = [g for g in summary["reliability"].values()]
+        rows.append(("Resizes that Kubernetes applied", "99% or more", f"{r['applied_percent_of_resizes']}% ({r['shrinks_applied']:.0f} of {r['shrinks_applied'] + r['failed_resizes']:.0f}). "
+                     f"Counting shrinks the operator stopped itself: {r['applied_percent_of_cycles']}% of {r['cycles_started']:.0f}", r["applied_percent_of_resizes"] >= 99))
+        rows.append(("Shrink cycles in one run", "1,000 or more", f"{sum(g['shrinks_applied'] for g in ran):,.0f}", sum(g["shrinks_applied"] for g in ran) >= 1000))
+        rows.append(("Restarts and OOM kills in that run", "0", f"default `Fixed`: {r['restarts']} and {r['oom_kills']}; `Follow`: {summary['reliability']['follow']['restarts']} and {summary['reliability']['follow']['oom_kills']}",
+                     all(g["restarts"] + g["oom_kills"] == 0 for g in ran)))
+    if "latency" in summary:
+        c = summary["latency"]["change_percent_median"]["enforce"]
+        rows.append(("Extra CPU per request", "under 2%", f"{c['cpu']:+.1f}%", c["cpu"] < 2))
+        rows.append(("Extra p99 latency", "under 5%", f"{c['p99']:+.1f}%", c["p99"] < 5))
+        n, mine = summary["latency"]["requests"], sum(r["work"]["count"] for r in data["latency"]["runs"] if r["arm"] == "enforce")
+        rows.append(("Requests in the latency test", "1,000,000 or more", f"{n:,}, of which {mine:,} with Reclaim enforcing; {summary['latency']['failed']} failed", n >= 1_000_000))
+    if "scale" in summary:
+        s = summary["scale"]
+        rows.append(("Pods managed at once", "100 or more", f"{s['managed']:.0f} on one node", s["managed"] >= 100))
+    if "faults" in summary:
+        f = summary["faults"]
+        rows.append(("Fault scenarios handled as expected", "10 or more", f"{f['passed']} of {f['scenarios']}", f["passed"] >= 10 and f["passed"] == f["scenarios"]))
+    return rows
+
+
+def readme(data):
+    path = ROOT / "README.md"
+    text = path.read_text()
+    begin, end = "<!-- results: written by `make report` -->\n", "<!-- end of results -->"
+    if begin not in text:
+        return
+    lines_ = ["", "| Goal, set before measuring | Hoped for | Measured | Met |", "|---|---|---|---|"]
+    lines_ += [f"| {g} | {h} | {m} | {'yes' if ok else '**no**'} |" for g, h, m, ok in scorecard(data)] + [""]
+    if "memory" in summary:
+        arms = [a for a in summary["memory"]["reserved_mean_over_patterns_mib"]]
+        lines_ += ["Averages over all traffic patterns, MiB:", "", "| | " + " | ".join(f"`{a}`" for a in arms) + " |", "|---|" + "---|" * len(arms)]
+        for title, key in (("Reserved, with sidecar", "reserved_mean_over_patterns_mib"), ("Used", "used_mean_over_patterns_mib")):
+            lines_.append(f"| {title} | " + " | ".join(f"{summary['memory'][key][a]:.0f}" for a in arms) + " |")
+        lines_ += ["| OOM kills | " + " | ".join(str(summary["memory"]["oom_kills"][a]) for a in arms) + " |", ""]
+    head, rest = text.split(begin)
+    path.write_text(head + begin + "\n".join(lines_) + end + rest.split(end)[1])
+
+
+def resume(data):
+    """Every measured claim with where it comes from."""
+    where = {"memory": "One laptop and node, compressed time scale, synthetic traffic that favours resizing", "latency": "One laptop; client and server share the machine",
+             "reliability": "One run of one synthetic service", "scale": "One node; small pods; API server on the same machine", "faults": "Injected in kind, one run each",
+             "redis": "One node, one write pattern", "vpa": "VPA is tuned far outside its intended time scale", "overhead": "Without TLS, in one container"}
+    metrics = {}
+    for k, d in data.items():
+        if d and k in summary:
+            e = d["environment"]
+            metrics[k] = {"values": summary[k], "source": f"results/bench-{k}.json", "calculation": f"bench/report.py, function {k}()", "command": f"make benchmark-{k} report",
+                          "baseline": {"memory": "fixed", "latency": "fixed, same repetition", "redis": "fixed", "vpa": "fixed"}.get(k, "none"),
+                          "environment": {x: e.get(x) for x in ("date", "git_commit", "git_dirty", "host_cpu", "vm_kernel", "vm_cpus", "vm_memory_bytes")}, "limitations": where[k]}
+    (RESULTS / "resume-metrics.json").write_text(json.dumps(metrics, indent=1) + "\n")
+
+
 SECTIONS = {"memory": memory, "vpa": vpa, "latency": latency, "overhead": overhead, "reliability": reliability, "scale": scale, "faults": faults, "redis": redis}
 
 
@@ -245,7 +310,9 @@ def main():
             out.append(f"## {k}\n\nNot run.\n")
     (ROOT / "docs/performance.md").write_text("\n".join(out).rstrip() + "\n")
     (RESULTS / "summary.json").write_text(json.dumps(summary, indent=1) + "\n")
-    print("wrote docs/performance.md, results/summary.json; sections without data:", [k for k, d in data.items() if not d] or "none")
+    readme(data)
+    resume(data)
+    print("wrote docs/performance.md, README.md, results/summary.json, results/resume-metrics.json; sections without data:", [k for k, d in data.items() if not d] or "none")
 
 
 if __name__ == "__main__":

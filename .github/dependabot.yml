@@ -5,6 +5,10 @@ updates:
     schedule: { interval: weekly }
     groups:
       kubernetes: { patterns: ["k8s.io/*", "sigs.k8s.io/*"] }
+    ignore:
+      # controller-runtime 0.25 does not build against k8s.io 0.38. Move both together, by hand.
+      - dependency-name: "k8s.io/*"
+        update-types: ["version-update:semver-minor"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
