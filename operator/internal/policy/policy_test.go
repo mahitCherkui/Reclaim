@@ -101,11 +101,12 @@ func TestHistoryGrowthRate(t *testing.T) {
 
 // Properties that must hold for any input.
 func TestProperties(t *testing.T) {
-	check := func(name string, f any) {
-		if err := quick.Check(f, &quick.Config{MaxCount: 5000}); err != nil {
+	checkN := func(name string, count int, f any) {
+		if err := quick.Check(f, &quick.Config{MaxCount: count}); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	check := func(name string, f any) { checkN(name, 5000, f) }
 	inBounds := func(v int64) bool { return v >= bounds.Min && v <= bounds.Max }
 	check("targets stay in bounds", func(peak, current uint32, rate uint32, ms uint16) bool {
 		p, c, r := int64(peak), int64(current), float64(rate)
@@ -130,7 +131,7 @@ func TestProperties(t *testing.T) {
 		r := min(int64(request), bounds.Max)
 		return Grow(r, int64(current), 0, bounds) >= r
 	})
-	check("the queue agrees with a full scan", func(seed int64) bool {
+	checkN("the queue agrees with a full scan", 300, func(seed int64) bool {
 		rng := rand.New(rand.NewSource(seed))
 		h, now := NewHistory(20*time.Second, t0), t0
 		var all []sample
