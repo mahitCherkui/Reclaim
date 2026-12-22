@@ -1,0 +1,8 @@
+Reclaim is installed. It changes nothing until a ReclaimPolicy selects pods, and policies
+start in Observe mode.
+
+  1. Add the library and sidecar to your workload: deploy/examples/burstd.yaml
+  2. Create a policy: deploy/examples/policy-observe.yaml
+  3. Watch it: kubectl get reclaimpolicies -A
+
+To uninstall, delete every ReclaimPolicy BEFORE the chart, so pods get their memory back.

@@ -40,3 +40,23 @@ COPY --from=cpp-build /build/burstd/burstd /usr/local/bin/burstd
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/burstd"]
+
+# Built on an older distribution, so the library loads into images with glibc 2.35 or newer.
+FROM ubuntu:22.04 AS libreclaim-build
+RUN apt-get update && apt-get install -y --no-install-recommends g++-12 cmake ninja-build \
+    && rm -rf /var/lib/apt/lists/*
+COPY cpp /src/cpp
+RUN sed -i 's/VERSION 3.25/VERSION 3.22/' /src/cpp/CMakeLists.txt \
+    && cmake -S /src/cpp -B /build -G Ninja -DCMAKE_CXX_COMPILER=g++-12 -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+         -DRECLAIM_BUILD_TESTS=OFF -DRECLAIM_BUILD_AGENT=OFF -DRECLAIM_BUILD_BURSTD=OFF \
+    && cmake --build /build && strip --strip-unneeded /build/libreclaim/libreclaim.so
+
+FROM debian:trixie-slim AS agentd
+RUN apt-get update && apt-get install -y --no-install-recommends libgrpc++1.51t64 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=libreclaim-build /build/libreclaim/libreclaim.so /usr/local/lib/libreclaim.so
+COPY --from=cpp-build /build/agentd/reclaim-agentd /usr/local/bin/reclaim-agentd
+USER 65532:65532
+EXPOSE 9443
+ENTRYPOINT ["/usr/local/bin/reclaim-agentd"]
+CMD ["serve"]

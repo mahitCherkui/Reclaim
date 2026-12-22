@@ -1,5 +1,6 @@
 include versions.env
 export
+export PATH := $(HOME)/.local/bin:$(PATH)
 COMMA := ,
 
 DOCKER_BUILD = docker build -f deploy/docker/Dockerfile \
@@ -19,6 +20,14 @@ dev-image: ## Build the C++ toolchain image
 .PHONY: burstd-image
 burstd-image: ## Build the test server image
 	$(DOCKER_BUILD) --target burstd -t reclaim/burstd:dev .
+
+.PHONY: images load
+images: ## Build every image
+	$(DOCKER_BUILD) --target burstd -t reclaim/burstd:dev .
+	$(DOCKER_BUILD) --target agentd -t reclaim/agentd:dev .
+	docker build -f deploy/docker/operator.Dockerfile --build-arg GO_VERSION=$(GO_VERSION) -t reclaim/operator:dev .
+load: cluster-up ## Load the images into the kind cluster
+	kind load docker-image reclaim/burstd:dev reclaim/agentd:dev reclaim/operator:dev --name $(CLUSTER_NAME)
 
 .PHONY: cluster-up
 cluster-up: ## Create the kind cluster (no-op if it exists)
@@ -77,3 +86,30 @@ generate: tools ## Regenerate protobuf code, deepcopy, CRD and RBAC
 		reclaim/v1/agent.proto
 	cd operator && $(CONTROLLER_GEN) object:headerFile=hack/boilerplate.go.txt paths=./api/...
 	cd operator && $(CONTROLLER_GEN) crd paths=./api/... output:crd:dir=../deploy/helm/reclaim/crds
+
+.PHONY: test-go test
+test-go: ## Go tests with the race detector
+	cd operator && go vet ./... && go test -race ./...
+	cd loadgen && go vet ./... && go test -race ./...
+test: test-cpp test-asan test-tsan test-go ## Every test that needs no cluster
+
+HELM = bin/helm
+bin/helm:
+	GOBIN="$(CURDIR)/bin" go install helm.sh/helm/v3/cmd/helm@v3.22.2
+.PHONY: install uninstall lint-chart
+install: bin/helm images load ## Build and install Reclaim into the kind cluster
+	$(HELM) --kube-context kind-$(CLUSTER_NAME) upgrade --install reclaim deploy/helm/reclaim \
+		-n reclaim-system --create-namespace --set syncPeriod=2s --wait --timeout 120s
+	$(KUBECTL) -n reclaim-system rollout restart deploy/reclaim-operator
+	$(KUBECTL) -n reclaim-system rollout status deploy/reclaim-operator --timeout 120s
+uninstall: bin/helm ## Restore pods, then remove Reclaim from the kind cluster
+	-$(KUBECTL) delete reclaimpolicies --all -A --timeout 90s
+	-$(HELM) --kube-context kind-$(CLUSTER_NAME) uninstall reclaim -n reclaim-system
+	-$(KUBECTL) delete crd reclaimpolicies.reclaim.dev
+lint-chart: bin/helm ## Check the Helm chart
+	$(HELM) lint deploy/helm/reclaim
+	$(HELM) template reclaim deploy/helm/reclaim --kube-version 1.37.0 >/dev/null
+
+.PHONY: e2e
+e2e: ## End-to-end test in kind (run `make install` first)
+	python3 test/e2e/e2e.py

@@ -1,0 +1,17 @@
+# Lowers the request after quiet periods. The limit stays at maxMemory, so the pod's own
+# limit never becomes the reason for an OOM kill.
+apiVersion: reclaim.dev/v1alpha1
+kind: ReclaimPolicy
+metadata:
+  name: burstd
+spec:
+  selector:
+    matchLabels: { app: burstd }
+  containerName: burstd
+  mode: Enforce
+  limitPolicy: Fixed
+  minMemory: 128Mi
+  maxMemory: 768Mi
+  headroomPercent: 20
+  window: 5m
+  cooldown: 2m

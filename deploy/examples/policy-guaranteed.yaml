@@ -1,0 +1,18 @@
+# For Guaranteed pods, whose request must equal their limit. The limit moves too, so a burst
+# faster than the operator can react to may be OOM killed. Leave generous headroom.
+apiVersion: reclaim.dev/v1alpha1
+kind: ReclaimPolicy
+metadata:
+  name: guaranteed-service
+spec:
+  selector:
+    matchLabels: { app: guaranteed-service }
+  containerName: app
+  mode: Enforce
+  limitPolicy: Follow
+  minMemory: 256Mi
+  maxMemory: 2Gi
+  headroomPercent: 50
+  growAtPercent: 60
+  window: 15m
+  cooldown: 5m

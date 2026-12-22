@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reclaim-operator
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "reclaim.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels: {{- include "reclaim.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "reclaim.labels" . | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.metrics.port | quote }}
+    spec:
+      serviceAccountName: reclaim-operator
+      priorityClassName: system-cluster-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: operator
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --agent-tls-dir=/etc/reclaim/tls
+            - --sync-period={{ .Values.syncPeriod }}
+            - --metrics-bind-address=:{{ .Values.metrics.port }}
+            {{- with .Values.watchNamespace }}
+            - --namespace={{ . }}
+            {{- end }}
+          ports:
+            - { name: metrics, containerPort: {{ .Values.metrics.port }} }
+            - { name: health, containerPort: 8081 }
+          livenessProbe:
+            httpGet: { path: /healthz, port: health }
+          readinessProbe:
+            httpGet: { path: /readyz, port: health }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tls, mountPath: /etc/reclaim/tls, readOnly: true }
+      volumes:
+        - name: tls
+          secret:
+            secretName: reclaim-operator-tls
+            # The CA key stays out of the operator's file system.
+            items:
+              - { key: ca.crt, path: ca.crt }
+              - { key: tls.crt, path: tls.crt }
+              - { key: tls.key, path: tls.key }
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reclaim-operator-metrics
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "reclaim.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "reclaim.selector" . | nindent 4 }}
+  ports:
+    - { name: metrics, port: {{ .Values.metrics.port }}, targetPort: metrics }
+{{- if .Values.metrics.serviceMonitor }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: reclaim-operator
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "reclaim.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- include "reclaim.selector" . | nindent 6 }}
+  endpoints:
+    - port: metrics
+{{- end }}

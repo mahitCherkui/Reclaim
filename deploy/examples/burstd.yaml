@@ -1,0 +1,86 @@
+# A jemalloc service with Reclaim attached. The parts marked (reclaim) are what you add to your own workload.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: burstd
+  labels: { app: burstd }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: burstd }
+  template:
+    metadata:
+      labels: { app: burstd }
+    spec:
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        # (reclaim) Lets the service and the sidecar share the socket directory.
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # (reclaim) Copies libreclaim.so to the shared volume.
+        - name: reclaim-install
+          image: reclaim/agentd:dev
+          imagePullPolicy: IfNotPresent
+          args: [install, /run/reclaim]
+          resources: &small
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 32Mi }
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: reclaim, mountPath: /run/reclaim }
+        # (reclaim) The sidecar. restartPolicy: Always makes it a native sidecar.
+        - name: reclaim-agent
+          image: reclaim/agentd:dev
+          imagePullPolicy: IfNotPresent
+          restartPolicy: Always
+          env:
+            - { name: RECLAIM_TLS_DIR, value: /etc/reclaim/tls }
+          ports:
+            - { name: reclaim, containerPort: 9443 }
+          resources: *small
+          securityContext: *locked
+          volumeMounts:
+            - { name: reclaim, mountPath: /run/reclaim }
+            - { name: reclaim-tls, mountPath: /etc/reclaim/tls, readOnly: true }
+      containers:
+        - name: burstd
+          image: reclaim/burstd:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: BURSTD_LIVE_MB, value: "64" }
+            # (reclaim)
+            - { name: LD_PRELOAD, value: /run/reclaim/libreclaim.so }
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+          # (reclaim) Memory must be resizable without a restart. This is also the default.
+          resizePolicy:
+            - { resourceName: memory, restartPolicy: NotRequired }
+          resources:
+            requests: { cpu: 100m, memory: 768Mi }
+            limits: { memory: 768Mi }
+          securityContext: *locked
+          volumeMounts:
+            - { name: reclaim, mountPath: /run/reclaim }
+      volumes:
+        - name: reclaim
+          emptyDir: {}
+        - name: reclaim-tls
+          secret: { secretName: reclaim-agent-tls }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: burstd
+  labels: { app: burstd }
+spec:
+  selector: { app: burstd }
+  ports:
+    - { name: http, port: 8080, targetPort: http }

@@ -1,0 +1,12 @@
+# Reports what it would do and changes nothing. Start here.
+apiVersion: reclaim.dev/v1alpha1
+kind: ReclaimPolicy
+metadata:
+  name: burstd
+spec:
+  selector:
+    matchLabels: { app: burstd }
+  containerName: burstd
+  mode: Observe
+  minMemory: 128Mi
+  maxMemory: 768Mi

@@ -1,0 +1,87 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: reclaim-operator
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "reclaim.labels" . | nindent 4 }}
+---
+{{- $scoped := ne .Values.watchNamespace "" }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: {{ ternary "Role" "ClusterRole" $scoped }}
+metadata:
+  name: reclaim-operator
+  {{- if $scoped }}
+  namespace: {{ .Values.watchNamespace }}
+  {{- end }}
+  labels: {{- include "reclaim.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [reclaim.dev]
+    resources: [reclaimpolicies]
+    verbs: [get, list, watch, update]
+  - apiGroups: [reclaim.dev]
+    resources: [reclaimpolicies/status]
+    verbs: [update]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  # Only the resize subresource: the operator cannot change images, commands or anything else.
+  - apiGroups: [""]
+    resources: [pods/resize]
+    verbs: [patch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+  - apiGroups: [autoscaling.k8s.io]
+    resources: [verticalpodautoscalers]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: {{ ternary "RoleBinding" "ClusterRoleBinding" $scoped }}
+metadata:
+  name: reclaim-operator
+  {{- if $scoped }}
+  namespace: {{ .Values.watchNamespace }}
+  {{- end }}
+  labels: {{- include "reclaim.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: {{ ternary "Role" "ClusterRole" $scoped }}
+  name: reclaim-operator
+subjects:
+  - kind: ServiceAccount
+    name: reclaim-operator
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: reclaim-operator-leader
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "reclaim.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [create]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [reclaim-operator.reclaim.dev]
+    verbs: [get, update]
+  # Leader election still reports through the older core events API.
+  - apiGroups: ["", events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: reclaim-operator-leader
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "reclaim.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: reclaim-operator-leader
+subjects:
+  - kind: ServiceAccount
+    name: reclaim-operator
+    namespace: {{ .Release.Namespace }}

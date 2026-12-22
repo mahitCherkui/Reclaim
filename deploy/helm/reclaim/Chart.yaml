@@ -1,0 +1,7 @@
+apiVersion: v2
+name: reclaim
+description: Shrinks the memory of running C++ services on Kubernetes, in place and without restarts
+type: application
+version: 0.1.0
+appVersion: 0.1.0-rc.1
+kubeVersion: ">=1.35.0-0"

@@ -1,0 +1,37 @@
+# Operator image. There are no published images yet: build with `make images`.
+image:
+  repository: reclaim/operator
+  tag: dev
+  pullPolicy: IfNotPresent
+
+# Replicas of the operator. Only the elected leader acts; more replicas shorten failover.
+replicas: 1
+
+# How often each pod is sampled. Growth does not wait for this.
+syncPeriod: 5s
+
+# Watch a single namespace instead of the whole cluster. RBAC is narrowed to match.
+watchNamespace: ""
+
+agentTLS:
+  # Generate a private CA, an operator certificate and an agent certificate. They are kept across
+  # upgrades. With false, provide the secrets reclaim-operator-tls and reclaim-agent-tls yourself
+  # (keys ca.crt, tls.crt, tls.key). The agent's certificate needs the DNS name reclaim-agent and the
+  # operator's needs the common name reclaim-operator.
+  generate: true
+  validityDays: 3650
+  # Namespaces that run agents. The secret reclaim-agent-tls is created in each. They must exist.
+  agentNamespaces: [default]
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 256Mi }
+
+metrics:
+  port: 8080
+  # Create a ServiceMonitor for the Prometheus operator.
+  serviceMonitor: false
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

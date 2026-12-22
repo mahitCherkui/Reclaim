@@ -1,0 +1,52 @@
+{{- if .Values.agentTLS.generate }}
+{{- $days := int .Values.agentTLS.validityDays }}
+{{- /* Reuse what exists, or an upgrade would cut off every running agent. */ -}}
+{{- $op := lookup "v1" "Secret" .Release.Namespace "reclaim-operator-tls" }}
+{{- $keep := and $op (index ($op.data | default dict) "ca.key") }}
+{{- $ca := dict }}
+{{- if $keep }}
+{{- $ca = buildCustomCert (index $op.data "ca.crt") (index $op.data "ca.key") }}
+{{- else }}
+{{- $ca = genCA "reclaim-ca" $days }}
+{{- end }}
+{{- $opCrt := "" }}{{ $opKey := "" }}
+{{- if $keep }}
+{{- $opCrt = index $op.data "tls.crt" }}{{ $opKey = index $op.data "tls.key" }}
+{{- else }}
+{{- $c := genSignedCert "reclaim-operator" nil (list "reclaim-operator") $days $ca }}
+{{- $opCrt = $c.Cert | b64enc }}{{ $opKey = $c.Key | b64enc }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: reclaim-operator-tls
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "reclaim.labels" . | nindent 4 }}
+type: Opaque
+data:
+  ca.crt: {{ $ca.Cert | b64enc }}
+  ca.key: {{ $ca.Key | b64enc }}
+  tls.crt: {{ $opCrt }}
+  tls.key: {{ $opKey }}
+{{- range .Values.agentTLS.agentNamespaces }}
+{{- $old := lookup "v1" "Secret" . "reclaim-agent-tls" }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: reclaim-agent-tls
+  namespace: {{ . }}
+  labels: {{- include "reclaim.labels" $ | nindent 4 }}
+type: Opaque
+data:
+  ca.crt: {{ $ca.Cert | b64enc }}
+  {{- if and $keep $old }}
+  tls.crt: {{ index $old.data "tls.crt" }}
+  tls.key: {{ index $old.data "tls.key" }}
+  {{- else }}
+  {{- $c := genSignedCert "reclaim-agent" nil (list "reclaim-agent") $days $ca }}
+  tls.crt: {{ $c.Cert | b64enc }}
+  tls.key: {{ $c.Key | b64enc }}
+  {{- end }}
+{{- end }}
+{{- end }}
