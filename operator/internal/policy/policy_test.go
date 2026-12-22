@@ -1,0 +1,154 @@
+package policy
+
+import (
+	"math/rand"
+	"testing"
+	"testing/quick"
+	"time"
+)
+
+const mib = 1 << 20
+
+var (
+	t0     = time.Unix(1000, 0)
+	bounds = Bounds{Min: 128 * mib, Max: 1024 * mib, HeadroomPercent: 20, MinShrinkPercent: 10, GrowAtPercent: 80}
+)
+
+func TestNeeded(t *testing.T) {
+	if got := (Usage{Current: 500, InactiveFile: 50, Reclaimable: 300}).Needed(); got != 150 {
+		t.Errorf("got %d, want 150", got)
+	}
+	// Dirty pages can exceed usage: jemalloc counts pages the kernel never backed.
+	if got := (Usage{Current: 100, Reclaimable: 300}).Needed(); got != 0 {
+		t.Errorf("got %d, want 0", got)
+	}
+}
+
+func TestTarget(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		peak     int64
+		rate     float64
+		reaction time.Duration
+		want     int64
+	}{
+		{"clears its own watermark", 500 * mib, 0, time.Second, 657 * mib},
+		{"growth headroom wins", 500 * mib, 200 * mib, time.Second, 700 * mib},
+		{"clamped to min", 1 * mib, 0, 0, 128 * mib},
+		{"clamped to max", 1000 * mib, 0, 0, 1024 * mib},
+		{"rounded up", 600*mib + 1, 0, 0, 788 * mib},
+	} {
+		if got := Target(c.peak, c.rate, c.reaction, bounds); got != c.want {
+			t.Errorf("%s: got %d MiB, want %d MiB", c.name, got/mib, c.want/mib)
+		}
+	}
+}
+
+func TestPercentHeadroom(t *testing.T) {
+	b := bounds
+	b.HeadroomPercent = 50
+	if got := Target(500*mib, 0, 0, b); got != 750*mib {
+		t.Errorf("got %d MiB, want 750", got/mib)
+	}
+}
+
+func TestWorthShrinking(t *testing.T) {
+	for _, c := range []struct {
+		request, target int64
+		want            bool
+	}{{1000, 900, true}, {1000, 901, false}, {1000, 1000, false}, {1000, 1100, false}} {
+		if got := WorthShrinking(c.request, c.target, bounds); got != c.want {
+			t.Errorf("%d -> %d: got %v", c.request, c.target, got)
+		}
+	}
+}
+
+func TestGrow(t *testing.T) {
+	if got := Grow(200*mib, 150*mib, 0, bounds); got != 300*mib {
+		t.Errorf("slow growth: got %d MiB, want 300", got/mib)
+	}
+	if got := Grow(200*mib, 150*mib, 100*mib, bounds); got != 1024*mib {
+		t.Errorf("fast burst: got %d MiB, want the maximum", got/mib)
+	}
+}
+
+func TestHistoryWindow(t *testing.T) {
+	h := NewHistory(10*time.Second, t0)
+	h.Add(t0, 900)
+	h.Add(t0.Add(5*time.Second), 100)
+	if h.Peak() != 900 || h.Full(t0.Add(9*time.Second)) {
+		t.Error("the peak should be remembered and the window not yet full")
+	}
+	h.Add(t0.Add(11*time.Second), 200)
+	if h.Peak() != 200 || !h.Full(t0.Add(11*time.Second)) {
+		t.Errorf("peak = %d, want 200 once the old sample expires", h.Peak())
+	}
+	h.Add(t0, 9999)
+	if h.Peak() != 200 {
+		t.Error("a late reading must be ignored")
+	}
+}
+
+func TestHistoryGrowthRate(t *testing.T) {
+	h := NewHistory(time.Minute, t0)
+	h.Add(t0, 100)
+	h.Add(t0.Add(2*time.Second), 300)
+	h.Add(t0.Add(3*time.Second), 0)
+	if h.GrowthRate() != 100 {
+		t.Errorf("got %v, want 100", h.GrowthRate())
+	}
+}
+
+// Properties that must hold for any input.
+func TestProperties(t *testing.T) {
+	check := func(name string, f any) {
+		if err := quick.Check(f, &quick.Config{MaxCount: 5000}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	inBounds := func(v int64) bool { return v >= bounds.Min && v <= bounds.Max }
+	check("targets stay in bounds", func(peak, current uint32, rate uint32, ms uint16) bool {
+		p, c, r := int64(peak), int64(current), float64(rate)
+		return inBounds(Target(p, r, time.Duration(ms)*time.Millisecond, bounds)) &&
+			inBounds(SafeTarget(p, c, bounds)) && inBounds(Grow(p, c, r, bounds))
+	})
+	check("target covers the peak", func(peak uint32) bool {
+		p := int64(peak) % bounds.Max
+		return Target(p, 0, 0, bounds) >= p
+	})
+	check("target never falls when need rises", func(a, b uint32) bool {
+		lo, hi := min(int64(a), int64(b)), max(int64(a), int64(b))
+		return Target(lo, 0, 0, bounds) <= Target(hi, 0, 0, bounds)
+	})
+	check("a new target never triggers growth by itself", func(target, usage uint32) bool {
+		safe := SafeTarget(int64(target), int64(usage), bounds)
+		peak := Target(int64(usage), 0, 0, bounds)
+		return (safe == bounds.Max || bounds.Watermark(safe) > int64(usage)) &&
+			(peak == bounds.Max || bounds.Watermark(peak) > int64(usage))
+	})
+	check("growing never shrinks", func(request, current uint32) bool {
+		r := min(int64(request), bounds.Max)
+		return Grow(r, int64(current), 0, bounds) >= r
+	})
+	check("the queue agrees with a full scan", func(seed int64) bool {
+		rng := rand.New(rand.NewSource(seed))
+		h, now := NewHistory(20*time.Second, t0), t0
+		var all []sample
+		for range 200 {
+			now = now.Add(time.Duration(1+rng.Intn(3000)) * time.Millisecond)
+			v := int64(rng.Intn(1000))
+			h.Add(now, v)
+			all = append(all, sample{now, v})
+			var want int64
+			for _, s := range all {
+				if now.Sub(s.at) <= 20*time.Second {
+					want = max(want, s.needed)
+				}
+			}
+			if h.Peak() != want {
+				return false
+			}
+		}
+		return true
+	})
+}

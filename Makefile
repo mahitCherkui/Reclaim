@@ -65,3 +65,15 @@ test-tsan: ## C++ unit tests with ThreadSanitizer
 FUZZ_SECONDS ?= 30
 fuzz: ## Fuzz the socket parser (FUZZ_SECONDS=30)
 	$(DEV_RUN) sh -c '$(call CPP_BUILD,fuzz,-DCMAKE_CXX_COMPILER=clang++ -DRECLAIM_FUZZ=ON -DRECLAIM_SANITIZE=address$(COMMA)undefined) --target server_fuzz && cpp/build-fuzz/tests/server_fuzz -max_total_time=$(FUZZ_SECONDS) -max_len=1024 -verbosity=0 -print_final_stats=1'
+
+CONTROLLER_GEN = go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.22.0
+.PHONY: tools generate
+tools: ## Install the pinned protobuf plugins for the dev container into bin/protoc
+	@test -x bin/protoc/protoc-gen-go || GO_VERSION=$(GO_VERSION) ./hack/install-protoc-plugins.sh
+generate: tools ## Regenerate protobuf code, deepcopy, CRD and RBAC
+	$(DEV_RUN) protoc -I proto --plugin=bin/protoc/protoc-gen-go --plugin=bin/protoc/protoc-gen-go-grpc \
+		--go_out=operator --go_opt=module=github.com/mahitCherkui/reclaim/operator \
+		--go-grpc_out=operator --go-grpc_opt=module=github.com/mahitCherkui/reclaim/operator \
+		reclaim/v1/agent.proto
+	cd operator && $(CONTROLLER_GEN) object:headerFile=hack/boilerplate.go.txt paths=./api/...
+	cd operator && $(CONTROLLER_GEN) crd paths=./api/... output:crd:dir=../deploy/helm/reclaim/crds
