@@ -132,15 +132,17 @@ stays at `PodResizeInProgress` with an error. The old amount stays reserved. It 
 
 **32. What is the most dangerous part?** `Follow`: limit equals request, so memory allocated in milliseconds beats any control loop. It is documented and not the default.
 
-**33. How do you stop oscillation?** Hysteresis (a shrink must save 10%), a target that clears its own growth watermark, a cooldown after both directions, and a penalty that doubles.
+**33. What did it cost?** 6.0% more CPU per request at the median; my goal was under 2%. p99 latency did not change. Average reserved memory fell 29.8%; my goal was 30%.
 
-**34. Reserved memory went down. Did you save money?** Not by itself. Someone must use the room: more pods per node, or fewer nodes. I measured reserved memory and say only that.
+**34. How do you stop oscillation?** Hysteresis (a shrink must save 10%), a target that clears its own growth watermark, a cooldown after both directions, and a penalty that doubles.
 
-**35. What would you do at 10,000 pods?** See below.
+**35. Reserved memory went down. Did you save money?** Not by itself. Someone must use the room: more pods per node, or fewer nodes. I measured reserved memory and say only that.
 
-**36. Why no machine learning?** A maximum over a window can be explained during an incident, and fast growth covers what it misses.
+**36. What would you do at 10,000 pods?** See below.
 
-**37. How do you know your benchmarks are fair?** All approaches run at the same time with the same seeds, the sidecar's memory is charged to Reclaim, a stuck shrink counts as reserved, nothing is dropped, and the strongest competing setup is included.
+**37. Why no machine learning?** A maximum over a window can be explained during an incident, and fast growth covers what it misses.
+
+**38. How do you know your benchmarks are fair?** All approaches run at the same time with the same seeds, the sidecar's memory is charged to Reclaim, a stuck shrink counts as reserved, nothing is dropped, and the strongest competing setup is included.
 
 ## Bugs worth telling
 
@@ -148,7 +150,8 @@ stays at `PodResizeInProgress` with an error. The old amount stays reserved. It 
 - **28 MiB needed, 67 allocated.** jemalloc counts pages the kernel never backed. A timeline that looked slightly wrong led to it. [Decision 0005](decisions/0005-operator-corrections.md).
 - **Noise that looked like a flood.** Two readings 50 ms apart turned a wobble into a steep climb.
 - **A benchmark that passed too easily.** Every fault test passed at first, and "API server frozen" recovered in 0.0 s. That measured an old status, not a recovery. The test now proves that the server is down and waits for a new reaction.
-- **The sidecar that listened on port 0.** Kubernetes sets `BURSTD_PORT` for a Service called `burstd`, and my program read a variable of that name.
+- **An OOM kill that nobody reported.** The endurance test showed one restart and no OOM kill. The kernel log disagreed: containerd had missed the event, so Kubernetes said only "exit code 137". The operator now treats that as an OOM kill.
+- **The server that listened on port 0.** Kubernetes sets `BURSTD_PORT` for a Service called `burstd`, and my program read a variable of that name.
 
 ## Tradeoffs
 
