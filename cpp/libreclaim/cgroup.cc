@@ -68,7 +68,8 @@ void ParsePressure(std::string_view text, uint64_t* avg10_centi, uint64_t* total
     const std::string_view value = text.substr(at + 6);
     *avg10_centi = ParseValue(value) * 100;
     // The kernel always prints two decimals.
-    if (const size_t dot = value.find('.'); dot != std::string_view::npos && dot + 2 < value.size()) {
+    if (const size_t dot = value.find('.');
+        dot != std::string_view::npos && dot + 2 < value.size()) {
       *avg10_centi += ParseValue(value.substr(dot + 1, 2));
     }
   }
@@ -101,7 +102,8 @@ void Cgroup::ReadStats(wire::Stats* out) const {
   const std::string_view stat = ReadFile(dir_fd_, "memory.stat", buf);
   out->anon = ParseKeyed(stat, "anon");
   out->inactive_file = ParseKeyed(stat, "inactive_file");
-  ParsePressure(ReadFile(dir_fd_, "memory.pressure", buf), &out->psi_avg10_centi, &out->psi_total_us);
+  ParsePressure(ReadFile(dir_fd_, "memory.pressure", buf), &out->psi_avg10_centi,
+                &out->psi_total_us);
 }
 
 }  // namespace reclaim

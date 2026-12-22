@@ -44,12 +44,14 @@ std::shared_ptr<grpc::ServerCredentials> Credentials() {
   const std::string dir = Env("RECLAIM_TLS_DIR", "");
   if (dir.empty()) {
     if (Env("RECLAIM_INSECURE", "") != "1") {
-      throw std::runtime_error("set RECLAIM_TLS_DIR, or RECLAIM_INSECURE=1 to serve without authentication");
+      throw std::runtime_error(
+          "set RECLAIM_TLS_DIR, or RECLAIM_INSECURE=1 to serve without authentication");
     }
     std::cerr << "agentd: WARNING: serving without TLS; anyone who can reach this port can purge\n";
     return grpc::InsecureServerCredentials();
   }
-  grpc::SslServerCredentialsOptions options(GRPC_SSL_REQUEST_AND_REQUIRE_CLIENT_CERTIFICATE_AND_VERIFY);
+  grpc::SslServerCredentialsOptions options(
+      GRPC_SSL_REQUEST_AND_REQUIRE_CLIENT_CERTIFICATE_AND_VERIFY);
   options.pem_root_certs = ReadFile(dir + "/ca.crt");
   options.pem_key_cert_pairs.push_back({ReadFile(dir + "/tls.key"), ReadFile(dir + "/tls.crt")});
   return grpc::SslServerCredentials(options);
@@ -65,7 +67,8 @@ int Serve() {
 
   reclaim::agent::ServiceOptions options;
   options.socket_dir = Env("RECLAIM_SOCKET_DIR", options.socket_dir);
-  options.min_purge_interval = std::chrono::milliseconds(std::stoul(Env("RECLAIM_MIN_PURGE_INTERVAL_MS", "5000")));
+  options.min_purge_interval =
+      std::chrono::milliseconds(std::stoul(Env("RECLAIM_MIN_PURGE_INTERVAL_MS", "5000")));
   if (!Env("RECLAIM_TLS_DIR", "").empty()) {
     options.required_client = Env("RECLAIM_CLIENT_NAME", "reclaim-operator");
   }

@@ -137,3 +137,30 @@ demo-down: ## Remove the demo and the monitoring stack
 .PHONY: check-dashboard
 check-dashboard: ## Run every dashboard query against the running demo
 	python3 hack/check-dashboard.py
+
+.PHONY: format format-check vulncheck
+format: ## Format all code
+	gofmt -w operator loadgen
+	docker run --rm -v "$(CURDIR):/r" -w /r reclaim-dev:latest hack/format-cpp.sh
+format-check: ## Fail if C++ code is not formatted
+	docker run --rm -v "$(CURDIR):/r" -w /r reclaim-dev:latest hack/format-cpp.sh --check
+vulncheck: ## Look for known vulnerabilities in the Go code
+	cd operator && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	cd loadgen && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+.PHONY: benchmark benchmark-memory benchmark-latency benchmark-reliability benchmark-scale benchmark-faults benchmark-redis benchmark-vpa
+benchmark: benchmark-memory benchmark-latency benchmark-reliability benchmark-scale benchmark-faults benchmark-redis benchmark-vpa report ## Every benchmark (needs `make install`; ~2 h)
+benchmark-memory: ## Reserved and used memory per approach and traffic pattern (~40 min)
+	python3 bench/memory.py --seconds 150
+benchmark-latency: ## Cost to a busy service (~10 min)
+	python3 bench/latency.py
+benchmark-reliability: ## Many shrink and grow cycles (~11 min)
+	python3 bench/reliability.py
+benchmark-scale: ## More and more pods (~10 min)
+	python3 bench/scale.py
+benchmark-faults: ## Fault injection (~10 min)
+	python3 bench/faults.py
+benchmark-redis: ## Unmodified Redis (~5 min)
+	python3 bench/redis.py
+benchmark-vpa: ## Against the Vertical Pod Autoscaler (~35 min)
+	python3 bench/vpa.py

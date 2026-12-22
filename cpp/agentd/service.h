@@ -31,7 +31,8 @@ class AgentService final : public v1::ReclaimAgent::Service {
   // Ends open watches so the server can shut down.
   void Shutdown() { stopping_.store(true); }
 
-  grpc::Status GetStats(grpc::ServerContext*, const v1::GetStatsRequest*, v1::MemoryStats*) override;
+  grpc::Status GetStats(grpc::ServerContext*, const v1::GetStatsRequest*,
+                        v1::MemoryStats*) override;
   grpc::Status Purge(grpc::ServerContext*, const v1::PurgeRequest*, v1::PurgeResult*) override;
   grpc::Status WatchPressure(grpc::ServerContext*, const v1::WatchRequest*,
                              grpc::ServerWriter<v1::PressureEvent>*) override;

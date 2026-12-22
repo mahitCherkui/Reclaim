@@ -26,7 +26,8 @@ TEST(CgroupParse, KeyedMatchesWholeKeyAtLineStart) {
 
 TEST(CgroupParse, Pressure) {
   uint64_t avg = 1, total = 1;
-  ParsePressure("some avg10=1.05 avg60=0.00 avg300=0.00 total=42\nfull avg10=9.99 total=1\n", &avg, &total);
+  ParsePressure("some avg10=1.05 avg60=0.00 avg300=0.00 total=42\nfull avg10=9.99 total=1\n", &avg,
+                &total);
   EXPECT_EQ(avg, 105U);
   EXPECT_EQ(total, 42U);
   ParsePressure("", &avg, &total);

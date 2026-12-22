@@ -10,8 +10,9 @@ using std::chrono::milliseconds;
 using std::chrono::steady_clock;
 
 grpc::Status NoProcess() {
-  return {grpc::StatusCode::FAILED_PRECONDITION,
-          "no process with jemalloc is connected; check LD_PRELOAD and the shared socket directory"};
+  return {
+      grpc::StatusCode::FAILED_PRECONDITION,
+      "no process with jemalloc is connected; check LD_PRELOAD and the shared socket directory"};
 }
 
 }  // namespace
@@ -57,14 +58,16 @@ grpc::Status AgentService::Purge(grpc::ServerContext* context, const v1::PurgeRe
     return {grpc::StatusCode::INVALID_ARGUMENT, "request_id must be 1 to 64 characters"};
   }
   const std::scoped_lock lock(purge_mu_);
-  const auto seen = std::find_if(recent_.begin(), recent_.end(), [&](const auto& r) { return r.first == id; });
+  const auto seen =
+      std::find_if(recent_.begin(), recent_.end(), [&](const auto& r) { return r.first == id; });
   if (seen != recent_.end()) {
     *out = seen->second;
     out->set_replayed(true);
     return grpc::Status::OK;
   }
   const auto now = steady_clock::now();
-  if (last_purge_ != steady_clock::time_point{} && now - last_purge_ < options_.min_purge_interval) {
+  if (last_purge_ != steady_clock::time_point{} &&
+      now - last_purge_ < options_.min_purge_interval) {
     return {grpc::StatusCode::RESOURCE_EXHAUSTED, "purged too recently"};
   }
   const auto purged = processes_.Purge();
@@ -78,7 +81,8 @@ grpc::Status AgentService::Purge(grpc::ServerContext* context, const v1::PurgeRe
   return grpc::Status::OK;
 }
 
-grpc::Status AgentService::WatchPressure(grpc::ServerContext* context, const v1::WatchRequest* request,
+grpc::Status AgentService::WatchPressure(grpc::ServerContext* context,
+                                         const v1::WatchRequest* request,
                                          grpc::ServerWriter<v1::PressureEvent>* writer) {
   if (auto denied = Authorize(context); !denied.ok()) return denied;
   // Each watch holds a server thread, so their number is bounded.
@@ -97,7 +101,8 @@ grpc::Status AgentService::WatchPressure(grpc::ServerContext* context, const v1:
   while (!context->IsCancelled() && !stopping_.load()) {
     const auto usage = processes_.Usage();
     if (!usage) return NoProcess();
-    const bool above = request->watermark_bytes() > 0 && usage->current >= request->watermark_bytes();
+    const bool above =
+        request->watermark_bytes() > 0 && usage->current >= request->watermark_bytes();
     const auto now = steady_clock::now();
     const bool crossed = above && !was_above;
     if (crossed || now - last_sent >= options_.heartbeat) {

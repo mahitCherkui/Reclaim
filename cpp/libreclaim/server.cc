@@ -186,8 +186,9 @@ bool Server::Reply(int fd, wire::Header request) {
       const int rc = jemalloc_.Purge();
       p.duration_us = NowUs() - start;
       p.after = cgroup_.ReadUsage().current;
-      size = rc == 0 ? wire::Encode(out, wire::Type::kPurged, p)
-                     : wire::Encode(out, wire::Type::kError, wire::Error{static_cast<uint64_t>(rc)});
+      size = rc == 0
+                 ? wire::Encode(out, wire::Type::kPurged, p)
+                 : wire::Encode(out, wire::Type::kError, wire::Error{static_cast<uint64_t>(rc)});
       break;
     }
     default:

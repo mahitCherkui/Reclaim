@@ -49,7 +49,10 @@ class ServiceTest : public ::testing::Test {
   std::string cgroup_dir_ = cgroup_.str();
   std::deque<std::string> paths_;  // Stable addresses: servers keep pointers to them.
   std::vector<std::unique_ptr<Server>> libs_;
-  AgentService service_{{.socket_dir = sockets_.str(), .min_purge_interval = 200ms, .heartbeat = 100ms, .max_watches = 1}};
+  AgentService service_{{.socket_dir = sockets_.str(),
+                         .min_purge_interval = 200ms,
+                         .heartbeat = 100ms,
+                         .max_watches = 1}};
   std::unique_ptr<grpc::Server> server_;
   std::unique_ptr<v1::ReclaimAgent::Stub> stub_;
 };

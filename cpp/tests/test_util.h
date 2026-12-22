@@ -29,7 +29,9 @@ class TempDir {
   TempDir& operator=(const TempDir&) = delete;
   std::string File(const std::string& name) const { return path_ / name; }
   std::string str() const { return path_; }
-  void Write(const std::string& name, const std::string& text) const { std::ofstream(File(name)) << text; }
+  void Write(const std::string& name, const std::string& text) const {
+    std::ofstream(File(name)) << text;
+  }
 
  private:
   std::filesystem::path path_;
@@ -41,7 +43,8 @@ inline void WriteFakeCgroup(const TempDir& d) {
   d.Write("memory.stat", "anon 700000\nfile 9\nactive_anon 5\ninactive_file 4096\n");
   d.Write("memory.events", "low 0\nhigh 0\nmax 3\noom 1\noom_kill 2\n");
   d.Write("memory.pressure",
-          "some avg10=12.34 avg60=1.00 avg300=0.00 total=5678\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n");
+          "some avg10=12.34 avg60=1.00 avg300=0.00 total=5678\nfull avg10=0.00 avg60=0.00 "
+          "avg300=0.00 total=1\n");
 }
 
 // Stands in for jemalloc, so the same tests run under sanitizers.
@@ -68,18 +71,26 @@ struct FakeJemalloc {
       return 0;
     }
     if (n == "arena.4096.purge") {
-      if (oldp != nullptr || oldlen != nullptr || newp != nullptr) return EPERM;  // As jemalloc does.
+      if (oldp != nullptr || oldlen != nullptr || newp != nullptr)
+        return EPERM;  // As jemalloc does.
       ++purges;
       return purge_result;
     }
     size_t v = 0;
-    if (n == "arenas.page") v = 65536;
-    else if (n == "stats.allocated") v = 100;
-    else if (n == "stats.active") v = 200;
-    else if (n == "stats.resident") v = 300;
-    else if (n == "stats.arenas.4096.pdirty") v = 2;
-    else if (n == "stats.arenas.4096.pmuzzy") v = 1;
-    else return ENOENT;
+    if (n == "arenas.page")
+      v = 65536;
+    else if (n == "stats.allocated")
+      v = 100;
+    else if (n == "stats.active")
+      v = 200;
+    else if (n == "stats.resident")
+      v = 300;
+    else if (n == "stats.arenas.4096.pdirty")
+      v = 2;
+    else if (n == "stats.arenas.4096.pmuzzy")
+      v = 1;
+    else
+      return ENOENT;
     *static_cast<size_t*>(oldp) = v;
     return 0;
   }

@@ -28,7 +28,8 @@ class ServerTest : public ::testing::Test {
     const int fd = test::ConnectTo(path_);
     timeval tv{1, 0};
     ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    EXPECT_EQ(::send(fd, bytes.data(), bytes.size(), MSG_NOSIGNAL), static_cast<ssize_t>(bytes.size()));
+    EXPECT_EQ(::send(fd, bytes.data(), bytes.size(), MSG_NOSIGNAL),
+              static_cast<ssize_t>(bytes.size()));
     char c;
     const ssize_t n = ::recv(fd, &c, 1, 0);
     ::close(fd);

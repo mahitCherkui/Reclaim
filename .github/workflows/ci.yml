@@ -1,0 +1,49 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
+        with: { go-version: "1.27.5", cache-dependency-path: operator/go.sum }
+      - run: test -z "$(gofmt -l operator loadgen)"
+      - run: cd operator && go mod tidy && git diff --exit-code go.mod go.sum
+      - run: make test-go
+      - run: make vulncheck
+      - run: make lint-chart
+      - run: make dashboard && git diff --exit-code deploy/monitoring
+  cpp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [format-check, test-cpp, test-asan, test-tsan, fuzz FUZZ_SECONDS=60]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: make dev-image
+      - run: make ${{ matrix.target }}
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
+        with: { go-version: "1.27.5", cache-dependency-path: operator/go.sum }
+      - run: go install sigs.k8s.io/kind@v0.33.0
+      - run: make install
+      - run: make e2e
+      - if: failure()
+        run: |
+          kubectl --context kind-reclaim get pods -A
+          kubectl --context kind-reclaim -n reclaim-system logs deploy/reclaim-operator --tail=200

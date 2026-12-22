@@ -17,12 +17,16 @@ TEST(Concurrency, StatsPurgeAndUsageWhileAProcessRestarts) {
   FakeJemalloc::Reset();
   const test::TempDir cgroup, sockets;
   test::WriteFakeCgroup(cgroup);
-  const std::string cgroup_dir = cgroup.str(), a = sockets.File("1.sock"), b = sockets.File("2.sock");
+  const std::string cgroup_dir = cgroup.str(), a = sockets.File("1.sock"),
+                    b = sockets.File("2.sock");
   Server stable(a.c_str(), cgroup_dir.c_str(), Jemalloc(&FakeJemalloc::Mallctl));
   ASSERT_EQ(stable.Start(0), 0);
   ::close(test::ConnectTo(a));
 
-  AgentService service({.socket_dir = sockets.str(), .min_purge_interval = 0ms, .heartbeat = 100ms, .max_watches = 4});
+  AgentService service({.socket_dir = sockets.str(),
+                        .min_purge_interval = 0ms,
+                        .heartbeat = 100ms,
+                        .max_watches = 4});
   ProcessSet watcher(sockets.str());
   std::atomic<bool> stop{false};
   std::atomic<int> stats_ok{0}, purges_ok{0}, usage_ok{0};

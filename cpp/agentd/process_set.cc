@@ -32,7 +32,8 @@ bool LibConnection::Connect() {
   if (path_.size() >= sizeof(addr.sun_path)) return false;
   std::memcpy(addr.sun_path, path_.c_str(), path_.size() + 1);
   fd_ = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-  if (fd_ >= 0 && ::connect(fd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0) return true;
+  if (fd_ >= 0 && ::connect(fd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0)
+    return true;
   Close();
   return false;
 }
@@ -104,7 +105,8 @@ std::optional<wire::Usage> ProcessSet::Usage() {
   Refresh(fast_);
   // Every process sees the same cgroup, so the first answer is enough.
   for (auto& [path, conn] : fast_.connections) {
-    if (auto u = conn->Call<wire::Usage>(wire::Type::kGetUsage, wire::Type::kUsage, kUsageTimeout)) {
+    if (auto u =
+            conn->Call<wire::Usage>(wire::Type::kGetUsage, wire::Type::kUsage, kUsageTimeout)) {
       return u;
     }
   }
@@ -126,7 +128,8 @@ std::optional<CombinedStats> ProcessSet::StatsLocked() {
   Refresh(slow_);
   std::optional<CombinedStats> total;
   for (auto& [path, conn] : slow_.connections) {
-    const auto s = conn->Call<wire::Stats>(wire::Type::kGetStats, wire::Type::kStats, kStatsTimeout);
+    const auto s =
+        conn->Call<wire::Stats>(wire::Type::kGetStats, wire::Type::kStats, kStatsTimeout);
     if (!s) continue;
     if (!total) {
       total = CombinedStats{*s, 1};
