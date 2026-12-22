@@ -1,0 +1,33 @@
+include versions.env
+export
+
+DOCKER_BUILD = docker build -f deploy/docker/Dockerfile \
+	--build-arg JEMALLOC_VERSION=$(JEMALLOC_VERSION) --build-arg JEMALLOC_SHA256=$(JEMALLOC_SHA256) \
+	--build-arg GO_VERSION=$(GO_VERSION)
+DEV_RUN = docker run --rm -v "$(CURDIR)":/src -w /src reclaim-dev:latest
+KUBECTL = kubectl --context kind-$(CLUSTER_NAME)
+
+.PHONY: help
+help: ## List targets
+	@grep -hE '^[a-z0-9-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
+
+.PHONY: dev-image
+dev-image: ## Build the C++ toolchain image
+	$(DOCKER_BUILD) --target dev -t reclaim-dev:latest .
+
+.PHONY: burstd-image
+burstd-image: ## Build the test server image
+	$(DOCKER_BUILD) --target burstd -t reclaim/burstd:dev .
+
+.PHONY: cluster-up
+cluster-up: ## Create the kind cluster (no-op if it exists)
+	@kind get clusters 2>/dev/null | grep -qx $(CLUSTER_NAME) || \
+		kind create cluster --name $(CLUSTER_NAME) --image $(KIND_NODE_IMAGE) --config deploy/kind/cluster.yaml --wait 120s
+
+.PHONY: cluster-down
+cluster-down: ## Delete the kind cluster
+	kind delete cluster --name $(CLUSTER_NAME)
+
+.PHONY: check-resize
+check-resize: cluster-up ## Phase 0 check: resize a sample pod both ways
+	./hack/check-resize.sh

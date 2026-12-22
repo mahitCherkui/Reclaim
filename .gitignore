@@ -1,0 +1,7 @@
+/bin/
+/cpp/build*/
+/operator/bin/
+*.o
+.DS_Store
+__pycache__/
+/.tmp/

@@ -1,0 +1,5 @@
+.git
+results
+cpp/build*
+bin
+.tmp

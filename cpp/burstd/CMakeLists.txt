@@ -1,0 +1,5 @@
+find_library(JEMALLOC_LIB jemalloc REQUIRED)
+find_path(JEMALLOC_INCLUDE jemalloc/jemalloc.h REQUIRED)
+add_executable(burstd main.cc http.cc burst.cc jemalloc_stats.cc)
+target_include_directories(burstd PRIVATE ${JEMALLOC_INCLUDE})
+target_link_libraries(burstd PRIVATE ${JEMALLOC_LIB} Threads::Threads)
