@@ -33,8 +33,9 @@ class Workload {
   explicit Workload(size_t threads) : pool_(threads) {}
 
   // Allocates `bytes` in mixed sizes across the pool, touches every page, holds
-  // for `hold_ms`, then frees everything. Bursts are serialized.
-  void Burst(uint64_t bytes, uint64_t hold_ms);
+  // for `hold_ms`, then frees everything. Allocation is spread over `ramp_ms`; 0 means
+  // as fast as possible. Bursts are serialized.
+  void Burst(uint64_t bytes, uint64_t hold_ms, uint64_t ramp_ms);
 
   // Grows or shrinks the permanently held heap to `bytes`.
   void SetLive(uint64_t bytes);

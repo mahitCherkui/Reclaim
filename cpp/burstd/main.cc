@@ -46,7 +46,8 @@ int main() try {
     }
     if (r.method != "POST") return {405, "{\"error\":\"use POST\"}\n"};
     if (r.path == "/burst") {
-      workload.Burst(r.Number("mb", 256) * kMiB, r.Number("hold_ms", 1000));
+      workload.Burst(r.Number("mb", 256) * kMiB, r.Number("hold_ms", 1000),
+                     r.Number("ramp_ms", 0));
       return {200, "{" + Elapsed(start) + "}\n"};
     }
     if (r.path == "/live") {

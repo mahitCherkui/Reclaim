@@ -44,3 +44,8 @@ exp2: burstd-image ## Experiment 2: tuned allocator baseline (~22 min)
 .PHONY: phase1-report
 phase1-report: ## Rebuild results/phase1.md from the raw data
 	python3 experiments/report_phase1.py
+
+.PHONY: exp3
+exp3: burstd-image cluster-up ## Experiment 3: reserved memory, prototype controller (~4 min)
+	kind load docker-image reclaim/burstd:dev --name $(CLUSTER_NAME)
+	python3 experiments/exp3.py

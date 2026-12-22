@@ -1,5 +1,6 @@
 #include "burst.h"
 
+#include <algorithm>
 #include <array>
 #include <barrier>
 #include <chrono>
@@ -80,11 +81,12 @@ void WorkerPool::RunOnAll(const std::function<void(size_t)>& fn) {
   impl_->done.wait(lock, [&] { return impl_->pending == 0; });
 }
 
-void Workload::Burst(uint64_t bytes, uint64_t hold_ms) {
+void Workload::Burst(uint64_t bytes, uint64_t hold_ms, uint64_t ramp_ms) {
   const std::scoped_lock lock(mu_);
   const uint64_t share = bytes / pool_.size();
   // All threads finish allocating before the hold starts, so the peak is real.
   std::barrier all_allocated(static_cast<std::ptrdiff_t>(pool_.size()));
+  const auto start = std::chrono::steady_clock::now();
   pool_.RunOnAll([&](size_t index) {
     std::minstd_rand rng(static_cast<unsigned>(index + 1));  // Same sizes every run.
     std::vector<std::unique_ptr<char[]>> blocks;
@@ -94,6 +96,10 @@ void Workload::Burst(uint64_t bytes, uint64_t hold_ms) {
       blocks.emplace_back(new char[n]);
       Touch(blocks.back().get(), n, static_cast<char>(index));
       total += n;
+      if (ramp_ms > 0) {  // Pace allocation so the burst grows linearly over ramp_ms.
+        std::this_thread::sleep_until(
+            start + std::chrono::microseconds(ramp_ms * 1000 * std::min(total, share) / share));
+      }
     }
     all_allocated.arrive_and_wait();
     std::this_thread::sleep_for(std::chrono::milliseconds(hold_ms));
