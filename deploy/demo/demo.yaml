@@ -1,0 +1,38 @@
+# A 300 MiB burst every 60 s, 50 small requests a second, and short timings so a whole
+# cycle fits in a minute. Do not copy the timings to production.
+apiVersion: reclaim.dev/v1alpha1
+kind: ReclaimPolicy
+metadata:
+  name: burstd
+spec:
+  selector:
+    matchLabels: { app: burstd }
+  containerName: burstd
+  mode: Enforce
+  minMemory: 128Mi
+  maxMemory: 768Mi
+  window: 10s
+  cooldown: 5s
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: loadgen }
+  template:
+    metadata:
+      labels: { app: loadgen }
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "9100" }
+    spec:
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: loadgen
+          image: reclaim/loadgen:dev
+          imagePullPolicy: IfNotPresent
+          args: [-url=http://burstd:8080, -pattern=sparse, -every=60s, -burst-mb=300, -hold-ms=8000,
+                 -rate=50, -duration=168h, -sample=0, "-metrics=:9100"]
+          resources: { requests: { cpu: 50m, memory: 32Mi }, limits: { memory: 128Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }

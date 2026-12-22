@@ -386,6 +386,7 @@ func (t *tracker) noteRestart(ctx context.Context) {
 	if st == nil || st.RestartCount <= t.restarts {
 		return
 	}
+	mRestarts.WithLabelValues(t.policy.Namespace, t.policy.Name).Add(float64(st.RestartCount - t.restarts))
 	t.restarts = st.RestartCount
 	t.oomKills = 0 // The counter belongs to the old cgroup.
 	if term := st.LastTerminationState.Terminated; term == nil || term.Reason != "OOMKilled" {

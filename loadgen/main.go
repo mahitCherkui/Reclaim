@@ -40,6 +40,7 @@ type recorder struct {
 	latencies map[string][]time.Duration
 	errors    map[string]int
 	samples   []sample
+	live      *histograms // for Prometheus; nil keeps every latency instead
 }
 
 func (r *recorder) add(kind string, d time.Duration, err error) {
@@ -47,6 +48,10 @@ func (r *recorder) add(kind string, d time.Duration, err error) {
 	defer r.mu.Unlock()
 	if err != nil {
 		r.errors[kind]++
+		return
+	}
+	if r.live != nil {
+		r.live.observe(kind, d)
 		return
 	}
 	r.latencies[kind] = append(r.latencies[kind], d)
@@ -73,11 +78,13 @@ func main() {
 	var cfg ScheduleConfig
 	url := flag.String("url", "http://127.0.0.1:8080", "burstd base URL")
 	rate := flag.Int("rate", 100, "/work requests per second")
-	sampleEvery := flag.Duration("sample", 250*time.Millisecond, "how often to read /stats")
+	sampleEvery := flag.Duration("sample", 250*time.Millisecond, "how often to read /stats; 0 never does")
+	metrics := flag.String("metrics", "", "serve Prometheus metrics here, for example :9100, instead of printing a summary")
 	wait := flag.Duration("wait", 30*time.Second, "how long to wait for the server to answer")
 	flag.StringVar(&cfg.Pattern, "pattern", "sparse", "sparse, train, random, growing or steady")
 	flag.DurationVar(&cfg.Duration, "duration", time.Minute, "run length")
 	flag.IntVar(&cfg.BurstMB, "burst-mb", 400, "burst size in MiB")
+	flag.DurationVar(&cfg.Every, "every", 15*time.Second, "gap between bursts of the sparse pattern")
 	flag.IntVar(&cfg.HoldMS, "hold-ms", 500, "how long each burst is held")
 	flag.Int64Var(&cfg.Seed, "seed", 1, "seed for the random pattern")
 	flag.DurationVar(&cfg.PurgeDelay, "purge-delay", 0, "purge this long after each burst group; 0 never purges")
@@ -100,6 +107,15 @@ func main() {
 	}
 
 	rec := &recorder{latencies: map[string][]time.Duration{}, errors: map[string]int{}}
+	if *metrics != "" {
+		rec.live = newHistograms()
+		http.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
+			rec.mu.Lock()
+			defer rec.mu.Unlock()
+			rec.live.write(w, rec.errors)
+		})
+		go func() { log.Fatal(http.ListenAndServe(*metrics, nil)) }()
+	}
 	var wg sync.WaitGroup
 	start := time.Now()
 	// fire runs one request at its scheduled time and records it under kind.
@@ -128,7 +144,7 @@ func main() {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		for at := time.Duration(0); at <= cfg.Duration; at += *sampleEvery {
+		for at := time.Duration(0); *sampleEvery > 0 && at <= cfg.Duration; at += *sampleEvery {
 			time.Sleep(at - time.Since(start))
 			body, err := call(client, http.MethodGet, *url+"/stats")
 			if err != nil {

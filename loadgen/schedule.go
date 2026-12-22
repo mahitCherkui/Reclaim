@@ -21,6 +21,7 @@ type ScheduleConfig struct {
 	BurstMB  int
 	HoldMS   int
 	Seed     int64
+	Every    time.Duration // gap between sparse bursts
 	// PurgeDelay adds a purge this long after a burst group ends. Zero adds none.
 	PurgeDelay time.Duration
 }
@@ -39,9 +40,12 @@ func BuildSchedule(c ScheduleConfig) ([]Event, error) {
 			events = append(events, Event{At: times[len(times)-1] + hold + c.PurgeDelay, Kind: "purge"})
 		}
 	}
+	if c.Every <= 0 {
+		c.Every = 15 * time.Second
+	}
 	switch c.Pattern {
-	case "sparse": // One burst every 15 s.
-		for t := time.Second; t < c.Duration; t += 15 * time.Second {
+	case "sparse": // One burst at a fixed interval.
+		for t := time.Second; t < c.Duration; t += c.Every {
 			group(c.BurstMB, t)
 		}
 	case "train": // A burst every 2 s for half of each minute, then quiet.

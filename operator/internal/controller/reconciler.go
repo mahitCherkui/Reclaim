@@ -364,6 +364,7 @@ func (r *Reconciler) track(p *reclaimv1.ReclaimPolicy, pod *corev1.Pod, saved re
 		}
 	}
 	r.trackers[pod.UID] = t
+	initSeries(key.Namespace, key.Name)
 	return t
 }
 

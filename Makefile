@@ -26,8 +26,9 @@ images: ## Build every image
 	$(DOCKER_BUILD) --target burstd -t reclaim/burstd:dev .
 	$(DOCKER_BUILD) --target agentd -t reclaim/agentd:dev .
 	docker build -f deploy/docker/operator.Dockerfile --build-arg GO_VERSION=$(GO_VERSION) -t reclaim/operator:dev .
+	docker build -f deploy/docker/loadgen.Dockerfile --build-arg GO_VERSION=$(GO_VERSION) -t reclaim/loadgen:dev .
 load: cluster-up ## Load the images into the kind cluster
-	kind load docker-image reclaim/burstd:dev reclaim/agentd:dev reclaim/operator:dev --name $(CLUSTER_NAME)
+	kind load docker-image reclaim/burstd:dev reclaim/agentd:dev reclaim/operator:dev reclaim/loadgen:dev --name $(CLUSTER_NAME)
 
 .PHONY: cluster-up
 cluster-up: ## Create the kind cluster (no-op if it exists)
@@ -113,3 +114,26 @@ lint-chart: bin/helm ## Check the Helm chart
 .PHONY: e2e
 e2e: ## End-to-end test in kind (run `make install` first)
 	python3 test/e2e/e2e.py
+
+.PHONY: dashboard monitoring demo demo-down
+dashboard: ## Regenerate the Grafana dashboard
+	python3 hack/gen-dashboard.py
+monitoring: ## Prometheus and Grafana in the kind cluster
+	$(KUBECTL) apply -k deploy/monitoring
+	$(KUBECTL) -n reclaim-monitoring rollout status deploy/prometheus --timeout 180s
+	$(KUBECTL) -n reclaim-monitoring rollout status deploy/grafana --timeout 180s
+demo: install monitoring ## One command: cluster, operator, dashboard and a bursting service
+	-$(KUBECTL) create namespace reclaim-demo
+	$(HELM) --kube-context kind-$(CLUSTER_NAME) upgrade reclaim deploy/helm/reclaim -n reclaim-system \
+		--reuse-values --set 'agentTLS.agentNamespaces={default$(COMMA)reclaim-demo}' --wait
+	$(KUBECTL) -n reclaim-demo apply -f deploy/examples/burstd.yaml -f deploy/demo
+	$(KUBECTL) -n reclaim-demo rollout status deploy/burstd --timeout 90s
+	@echo "Open http://localhost:3000/d/reclaim (Ctrl-C stops the forward, not the demo)"
+	$(KUBECTL) -n reclaim-monitoring port-forward svc/grafana 3000:3000
+demo-down: ## Remove the demo and the monitoring stack
+	-$(KUBECTL) -n reclaim-demo delete reclaimpolicies --all --timeout 90s
+	-$(KUBECTL) delete namespace reclaim-demo reclaim-monitoring
+
+.PHONY: check-dashboard
+check-dashboard: ## Run every dashboard query against the running demo
+	python3 hack/check-dashboard.py

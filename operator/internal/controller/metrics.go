@@ -36,6 +36,7 @@ var (
 	mResizes     = counter("resizes_total", "Finished resizes.", "direction", "result")
 	mRefusals    = counter("refusals_total", "Times a pod became unmanageable, by reason.", "reason")
 	mOOM         = counter("oom_kills_total", "OOM kills seen in managed containers.")
+	mRestarts    = counter("restarts_total", "Restarts seen in managed containers, for any reason.")
 	mSaved       = counter("reserved_saved_byte_seconds_total", "Integral over time of original request minus current request.")
 	mAgentErrors = counter("agent_errors_total", "Failed agent calls.", "call")
 
@@ -46,7 +47,7 @@ var (
 
 func init() {
 	metrics.Registry.MustRegister(mUsage, mNeeded, mReclaimable, mAllocated, mRequest, mLimit, mOriginal, mTarget,
-		mAgentUp, mPhase, mFreed, mResizes, mRefusals, mOOM, mSaved, mAgentErrors, mPurgeSeconds, mResizeSeconds, mGrowSeconds)
+		mAgentUp, mPhase, mFreed, mResizes, mRefusals, mOOM, mRestarts, mSaved, mAgentErrors, mPurgeSeconds, mResizeSeconds, mGrowSeconds)
 }
 
 // forgetPod removes a pod's series, so deleted pods do not linger on dashboards.
@@ -55,4 +56,23 @@ func forgetPod(namespace, policy, pod string) {
 	for _, g := range []*prometheus.GaugeVec{mUsage, mNeeded, mReclaimable, mAllocated, mRequest, mLimit, mOriginal, mTarget, mAgentUp, mPhase} {
 		g.DeletePartialMatch(l)
 	}
+}
+
+// initSeries creates a policy's series at zero. Prometheus cannot see the first increase of a
+// series that did not exist before, so the first OOM kill or failure would go unnoticed.
+func initSeries(namespace, policy string) {
+	for _, c := range []*prometheus.CounterVec{mFreed, mOOM, mRestarts, mSaved} {
+		c.WithLabelValues(namespace, policy)
+	}
+	for _, call := range []string{"stats", "purge", "watch"} {
+		mAgentErrors.WithLabelValues(namespace, policy, call)
+	}
+	for _, direction := range []string{"shrink", "grow"} {
+		mResizeSeconds.WithLabelValues(namespace, policy, direction)
+		for _, result := range []string{"applied", "ResizeTimeout", "PatchRejected"} {
+			mResizes.WithLabelValues(namespace, policy, direction, result)
+		}
+	}
+	mPurgeSeconds.WithLabelValues(namespace, policy)
+	mGrowSeconds.WithLabelValues(namespace, policy)
 }

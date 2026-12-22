@@ -1,0 +1,28 @@
+global:
+  scrape_interval: 5s
+scrape_configs:
+  # Any pod with the annotation prometheus.io/scrape: the operator and the load generator.
+  - job_name: pods
+    honor_labels: true
+    kubernetes_sd_configs: [{ role: pod }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape], regex: "true", action: keep }
+      - { source_labels: [__meta_kubernetes_pod_phase], regex: Running, action: keep }
+      - source_labels: [__meta_kubernetes_pod_ip, __meta_kubernetes_pod_annotation_prometheus_io_port]
+        regex: (.+);(\d+)
+        target_label: __address__
+        replacement: $1:$2
+      - { source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_label_app], separator: "", target_label: job }
+    metric_relabel_configs:
+      - { regex: __meta_.+, action: labeldrop }
+  # CPU and memory of every container, from the kubelet.
+  - job_name: cadvisor
+    scheme: https
+    metrics_path: /metrics/cadvisor
+    kubernetes_sd_configs: [{ role: node }]
+    authorization: { credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token }
+    # kind's kubelet has a self-signed certificate. Use a CA in production.
+    tls_config: { insecure_skip_verify: true }
+    metric_relabel_configs:
+      - { source_labels: [__name__], regex: "container_(cpu_usage_seconds_total|memory_working_set_bytes|oom_events_total)", action: keep }
+      - { source_labels: [container], regex: "", action: drop }

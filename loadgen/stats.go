@@ -20,7 +20,9 @@ type LatencySummary struct {
 	Count int   `json:"count"`
 	P50   int64 `json:"p50_us"`
 	P90   int64 `json:"p90_us"`
+	P95   int64 `json:"p95_us"`
 	P99   int64 `json:"p99_us"`
+	P999  int64 `json:"p999_us"`
 	Max   int64 `json:"max_us"`
 }
 
@@ -31,7 +33,9 @@ func Summarize(samples []time.Duration) LatencySummary {
 		Count: len(samples),
 		P50:   Percentile(samples, 50).Microseconds(),
 		P90:   Percentile(samples, 90).Microseconds(),
+		P95:   Percentile(samples, 95).Microseconds(),
 		P99:   Percentile(samples, 99).Microseconds(),
+		P999:  Percentile(samples, 99.9).Microseconds(),
 		Max:   Percentile(samples, 100).Microseconds(),
 	}
 }
