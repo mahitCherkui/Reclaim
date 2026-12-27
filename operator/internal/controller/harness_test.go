@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,7 +15,9 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/events"
@@ -31,12 +35,19 @@ const mib = int64(1 << 20)
 
 // fakeAgent is a container whose usage the test controls.
 type fakeAgent struct {
-	mu          sync.Mutex
-	live, dirty int64
-	down        bool
-	purgeErr    error
-	purges      []string
-	watchers    map[chan agent.Event]int64
+	mu           sync.Mutex
+	live, dirty  int64
+	file, swap   int64 // page cache, and memory that was swapped out
+	active       int64 // page cache that the kernel lists as used
+	down         bool
+	purgeErr     error
+	purgeErrOnce bool
+	purges       []string
+	cost         time.Duration // of each purge, for a service that uses one core
+	watchers     map[chan agent.Event]int64
+	wants        map[chan agent.Event]agent.Watch
+	interval     time.Duration // of the newest watch
+	reads        int           // calls of Stats
 }
 
 func (a *fakeAgent) set(f func()) {
@@ -48,10 +59,11 @@ func (a *fakeAgent) set(f func()) {
 func (a *fakeAgent) Stats(context.Context) (agent.Stats, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.reads++
 	if a.down {
 		return agent.Stats{}, errors.New("down")
 	}
-	return agent.Stats{Usage: policy.Usage{Current: a.live + a.dirty, Reclaimable: a.dirty, Allocated: a.live}}, nil
+	return agent.Stats{Swap: a.swap, Usage: policy.Usage{Current: a.live + a.dirty + a.file + a.active, InactiveFile: a.file, ActiveFile: a.active, Reclaimable: a.dirty, Allocated: a.live}}, nil
 }
 
 func (a *fakeAgent) Purge(_ context.Context, id string) (agent.PurgeResult, error) {
@@ -61,24 +73,28 @@ func (a *fakeAgent) Purge(_ context.Context, id string) (agent.PurgeResult, erro
 		return agent.PurgeResult{}, errors.New("down")
 	}
 	a.purges = append(a.purges, id)
-	if a.purgeErr != nil {
-		return agent.PurgeResult{}, a.purgeErr
+	if err := a.purgeErr; err != nil {
+		if a.purgeErrOnce {
+			a.purgeErr = nil
+		}
+		return agent.PurgeResult{}, err
 	}
-	r := agent.PurgeResult{Before: a.live + a.dirty, After: a.live, Duration: time.Millisecond}
+	r := agent.PurgeResult{Before: a.live + a.dirty, After: a.live, Duration: time.Millisecond,
+		Cost: a.cost, ServiceCPU: time.Minute, Elapsed: time.Minute}
 	a.dirty = 0
 	return r, nil
 }
 
-func (a *fakeAgent) Watch(ctx context.Context, watermark int64, onEvent func(agent.Event)) error {
+func (a *fakeAgent) Watch(ctx context.Context, w agent.Watch, onEvent func(agent.Event)) error {
 	ch := make(chan agent.Event, 16)
 	a.mu.Lock()
 	if a.down {
 		a.mu.Unlock()
 		return errors.New("down")
 	}
-	a.watchers[ch] = watermark
+	a.watchers[ch], a.wants[ch], a.interval = w.Watermark, w, w.Interval
 	a.mu.Unlock()
-	defer a.set(func() { delete(a.watchers, ch) })
+	defer a.set(func() { delete(a.watchers, ch); delete(a.wants, ch) })
 	for {
 		select {
 		case <-ctx.Done():
@@ -90,6 +106,15 @@ func (a *fakeAgent) Watch(ctx context.Context, watermark int64, onEvent func(age
 }
 
 func (a *fakeAgent) Close() error { return nil }
+
+// beat sends every watcher a heartbeat.
+func (a *fakeAgent) beat() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for ch := range a.watchers {
+		ch <- agent.Event{Current: a.live + a.dirty, Heap: &policy.Usage{Current: a.live + a.dirty, Reclaimable: a.dirty, Allocated: a.live}}
+	}
+}
 
 // burst sets live memory and notifies watchers whose watermark is crossed.
 func (a *fakeAgent) burst(live int64) {
@@ -104,6 +129,7 @@ func (a *fakeAgent) burst(live int64) {
 }
 
 type harness struct {
+	oldCRD bool
 	*testing.T
 	ctx      context.Context
 	c        client.Client
@@ -113,6 +139,9 @@ type harness struct {
 	agents   map[string]*fakeAgent
 	patches  []string // "pod request limit" in MiB
 	patchErr error
+	listErr  error                                  // of other autoscalers
+	refuse   func(pod string) error                 // like patchErr, for some pods
+	rivals   map[string][]unstructured.Unstructured // by the kind of the list
 	recorder *events.FakeRecorder
 	cancel   context.CancelFunc
 }
@@ -143,9 +172,21 @@ func newHarness(t *testing.T, objs ...client.Object) *harness {
 		WithStatusSubresource(&reclaimv1.ReclaimPolicy{}, &corev1.Pod{}).
 		WithInterceptorFuncs(interceptor.Funcs{
 			SubResourcePatch: h.resize,
+			SubResourceUpdate: func(ctx context.Context, c client.Client, sub string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+				if p, ok := obj.(*reclaimv1.ReclaimPolicy); ok && h.oldCRD { // As the API server does with a field that the CRD does not know.
+					for i := range p.Status.Pods {
+						p.Status.Pods[i].LimitManaged = false
+					}
+				}
+				return c.SubResource(sub).Update(ctx, obj, opts...)
+			},
 			List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-				if list.GetObjectKind().GroupVersionKind().Group == vpaList.Group {
-					return nil // No VPA in these tests.
+				if g := list.GetObjectKind().GroupVersionKind(); g == vpaList || g == hpaList {
+					if h.listErr != nil {
+						return h.listErr
+					}
+					list.(*unstructured.UnstructuredList).Items = h.rivals[g.Kind]
+					return nil
 				}
 				return c.List(ctx, list, opts...)
 			},
@@ -162,7 +203,7 @@ func (h *harness) startOperator() {
 	}
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	h.recorder = events.NewFakeRecorder(1000)
-	h.r = &Reconciler{Client: h.c, Recorder: h.recorder, Now: h.clock, SyncPeriod: time.Second, Lifetime: h.ctx,
+	h.r = &Reconciler{Client: h.c, Live: h.c, Recorder: h.recorder, Now: h.clock, SyncPeriod: time.Second, Lifetime: h.ctx,
 		Dial: func(addr string) (agent.Client, error) {
 			if a := h.agents[addr]; a != nil {
 				return a, nil
@@ -177,8 +218,11 @@ func (h *harness) resize(ctx context.Context, c client.Client, sub string, obj c
 		return fmt.Errorf("unexpected subresource %q", sub)
 	}
 	h.mu.Lock()
-	err := h.patchErr
+	err, refuse := h.patchErr, h.refuse
 	h.mu.Unlock()
+	if err == nil && refuse != nil {
+		err = refuse(obj.GetName())
+	}
 	if err != nil {
 		return err
 	}
@@ -186,23 +230,38 @@ func (h *harness) resize(ctx context.Context, c client.Client, sub string, obj c
 	if err != nil {
 		return err
 	}
-	var body struct {
-		Spec corev1.PodSpec `json:"spec"`
-	}
-	if err := json.Unmarshal(raw, &body); err != nil {
+	var ops []jsonOp
+	if err := json.Unmarshal(raw, &ops); err != nil {
 		return err
 	}
 	pod := &corev1.Pod{}
 	if err := c.Get(ctx, client.ObjectKeyFromObject(obj), pod); err != nil {
 		return err
 	}
-	want := body.Spec.Containers[0]
-	ct := findContainer(pod, want.Name)
-	for name, q := range want.Resources.Requests {
-		ct.Resources.Requests[name] = q
+	invalid := func(why string) error {
+		return apierrors.NewGenericServerResponse(http.StatusUnprocessableEntity, "patch", schema.GroupResource{Resource: "pods"}, pod.Name, why, 0, false)
 	}
-	for name, q := range want.Resources.Limits {
-		ct.Resources.Limits[name] = q
+	ct := &pod.Spec.Containers[0]
+	for _, op := range ops {
+		field := strings.TrimPrefix(op.Path, "/spec/containers/0/")
+		list := map[string]corev1.ResourceList{"resources/requests/memory": ct.Resources.Requests, "resources/limits/memory": ct.Resources.Limits}[field]
+		switch {
+		case op.Op == "test" && field == "name":
+			if ct.Name != op.Value {
+				return invalid("test failed")
+			}
+		case op.Op == "test":
+			if q := list["memory"]; q.String() != op.Value {
+				return invalid("test failed")
+			}
+		case op.Op == "replace" && list != nil:
+			list["memory"] = resource.MustParse(op.Value)
+		default:
+			return fmt.Errorf("unexpected operation %v", op)
+		}
+	}
+	if req, lim := memoryOf(ct.Resources); lim > 0 && req > lim {
+		return invalid("must be less than or equal to memory limit")
 	}
 	pod.Generation++
 	if err := c.Update(ctx, pod); err != nil {
@@ -304,7 +363,7 @@ func (h *harness) watching(a *fakeAgent) {
 }
 
 func (h *harness) agent(ip string, live, dirty int64) *fakeAgent {
-	a := &fakeAgent{live: live, dirty: dirty, watchers: map[chan agent.Event]int64{}}
+	a := &fakeAgent{live: live, dirty: dirty, watchers: map[chan agent.Event]int64{}, wants: map[chan agent.Event]agent.Watch{}}
 	h.agents[ip+":9443"] = a
 	return a
 }

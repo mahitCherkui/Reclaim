@@ -67,9 +67,21 @@ spec:
                 type: integer
               agentTimeout:
                 default: 30s
-                description: AgentTimeout is how long an agent may be unreachable
-                  before a shrunk pod gets maxMemory back.
+                description: |-
+                  AgentTimeout is how long an agent may be unreachable before a shrunk pod gets its
+                  original size back.
                 type: string
+                x-kubernetes-validations:
+                - message: agentTimeout must be a duration of at least 5s
+                  rule: duration(self) >= duration('5s')
+              breakEven:
+                description: |-
+                  BreakEven is how long memory must stay unused for a shrink to be worth its price. Learned uses it
+                  to choose when to shrink. The default is the cooldown.
+                type: string
+                x-kubernetes-validations:
+                - message: breakEven must be a duration of at least 1s
+                  rule: duration(self) >= duration('1s')
               containerName:
                 description: 'ContainerName is the container to resize. It cannot
                   be changed: create another policy instead.'
@@ -87,6 +99,15 @@ spec:
                 x-kubernetes-validations:
                 - message: cooldown must be at least 5s
                   rule: duration(self) >= duration('5s')
+              cpuBudgetPercent:
+                description: |-
+                  CPUBudgetPercent spaces shrinks so that their estimated CPU cost stays under this percentage
+                  of what the service itself uses, or under 1 millicore if that is more. The estimate includes
+                  faulting the memory in again. The real cost can be higher. 0 turns this off.
+                format: int32
+                maximum: 100
+                minimum: 0
+                type: integer
               growAtPercent:
                 default: 80
                 description: GrowAtPercent of the current request triggers growth.
@@ -94,6 +115,29 @@ spec:
                 maximum: 95
                 minimum: 30
                 type: integer
+              guard:
+                description: Guard stops saving memory while a service objective is
+                  missed.
+                properties:
+                  max:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: |-
+                      Max is the largest acceptable value. Above it every pod of the policy gets its original size back
+                      and nothing shrinks for 5 minutes, or for twice as long as last time if it is missed again soon.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  query:
+                    description: Query is a PromQL expression that returns one number,
+                      such as a latency quantile or an error rate.
+                    maxLength: 2048
+                    minLength: 1
+                    type: string
+                required:
+                - max
+                - query
+                type: object
               headroomPercent:
                 default: 20
                 description: HeadroomPercent is kept free above the observed need.
@@ -120,8 +164,9 @@ spec:
                 anyOf:
                 - type: integer
                 - type: string
-                description: MaxMemory is the highest request, and the limit when
-                  limitPolicy is Fixed.
+                description: |-
+                  MaxMemory is the highest request, and with Follow the highest limit. With Fixed the container's
+                  own limit stays as it is, and a request never goes above it.
                 pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                 x-kubernetes-int-or-string: true
               minMemory:
@@ -145,11 +190,20 @@ spec:
                 - Observe
                 - Enforce
                 type: string
+              paused:
+                description: |-
+                  Paused stops new shrinks. Pods keep their size and still grow when they need to. The
+                  annotation reclaim.dev/paused: "true" does the same for one pod.
+                type: boolean
               resizeTimeout:
                 default: 60s
-                description: ResizeTimeout is how long a shrink may stay unapplied
-                  before it is undone.
+                description: |-
+                  ResizeTimeout is how long a shrink may stay unapplied before it is undone, and a growth before it
+                  is reported as blocked.
                 type: string
+                x-kubernetes-validations:
+                - message: resizeTimeout must be a duration of at least 5s
+                  rule: duration(self) >= duration('5s')
               selector:
                 description: Selector chooses pods in the policy's namespace. An empty
                   selector is rejected.
@@ -201,10 +255,20 @@ spec:
                 - message: selector must not be empty
                   rule: (has(self.matchLabels) && size(self.matchLabels) > 0) || (has(self.matchExpressions)
                     && size(self.matchExpressions) > 0)
+              strategy:
+                default: Reactive
+                description: Strategy is Reactive or Learned.
+                enum:
+                - Reactive
+                - Learned
+                type: string
               window:
                 default: 5m
                 description: Window is how long the highest need is remembered.
                 type: string
+                x-kubernetes-validations:
+                - message: window must be a duration from 1s to 24h, such as 5m
+                  rule: duration(self) >= duration('1s') && duration(self) <= duration('24h')
             required:
             - containerName
             - maxMemory
@@ -277,6 +341,25 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              guard:
+                description: Guard is the state of the objective, if there is one.
+                properties:
+                  holdSeconds:
+                    description: HoldSeconds is how long the latest wait was. The
+                      next one may be twice as long.
+                    format: int64
+                    type: integer
+                  state:
+                    description: State is Closed if the objective is met, Open if
+                      it was missed, and Blind if it cannot be read.
+                    type: string
+                  until:
+                    description: Until is when shrinks may start again after a miss.
+                    format: date-time
+                    type: string
+                required:
+                - state
+                type: object
               managedPods:
                 description: ManagedPods are matched, supported and connected.
                 format: int32
@@ -293,12 +376,41 @@ spec:
                   description: PodState is what the operator remembers about one pod
                     across restarts.
                   properties:
+                    decidedAt:
+                      description: DecidedAt is when it was made.
+                      format: date-time
+                      type: string
+                    decision:
+                      description: Decision is the latest resize and the evidence
+                        for it, in one sentence.
+                      type: string
                     failures:
                       description: Failures in a row; sets the backoff.
                       format: int32
                       type: integer
                     growing:
                       description: Growing is true while a growth is being applied.
+                      type: boolean
+                    growthCause:
+                      description: GrowthCause is the most likely reason for growing
+                        usage. It is evidence to follow up, not proof.
+                      type: string
+                    growthConfidencePercent:
+                      description: GrowthConfidencePercent is how clear the trend
+                        is and how much of the growth it explains.
+                      format: int32
+                      type: integer
+                    growthPerHour:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      description: GrowthPerHour is the present rate of that growth.
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    limitManaged:
+                      description: |-
+                        LimitManaged is saved before limitPolicy Follow first changes the container's limit. Without it the
+                        limit is somebody else's choice and stays as it is, also when the original request is restored.
                       type: boolean
                     message:
                       type: string
@@ -352,9 +464,19 @@ spec:
                       description: Request is the container's memory request.
                       pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                       x-kubernetes-int-or-string: true
+                    restarts:
+                      description: Restarts of the container that were dealt with.
+                        After an OOM kill that means memory was given back.
+                      format: int32
+                      type: integer
+                    shrinkAfter:
+                      description: ShrinkAfter is when cpuBudgetPercent allows the
+                        next shrink.
+                      format: date-time
+                      type: string
                     shrunkAt:
                       description: ShrunkAt and Regrowths detect oscillation and lengthen
-                        the cooldown.
+                        the cooldown. A growth clears ShrunkAt.
                       format: date-time
                       type: string
                     since:

@@ -72,7 +72,7 @@ func TestTimeoutAndInfeasibleUndo(t *testing.T) {
 		t.Errorf("%+v", b)
 	}
 	step(t, s, Tick{Request: 300 * mib, Infeasible: true}, at(1), Backoff, Undo)
-	step(t, s, Failed{"PatchRejected"}, at(1), Backoff, Undo)
+	step(t, s, Failed{"PatchRejected"}, at(1), Backoff, None) // Nothing was changed.
 }
 
 func TestBackoffDoublesAndIsCapped(t *testing.T) {
@@ -140,6 +140,18 @@ func TestOscillationLengthensTheCooldown(t *testing.T) {
 	s = step(t, s, Grow{Request: 300 * mib, Target: 1000 * mib}, now.Add(time.Hour), Resizing, Resize)
 	if s.Regrowths != 0 {
 		t.Errorf("regrowths = %d", s.Regrowths)
+	}
+}
+
+func TestABurstThatGrowsInStepsIsOneRegrowth(t *testing.T) {
+	s := State{Phase: Cooldown, ShrunkAt: t0, NotBefore: at(1)}
+	for i := range 4 {
+		request := int64(200+100*i) * mib
+		s = step(t, s, Grow{Request: request, Target: request + 100*mib}, at(1+i), Resizing, Resize)
+		s = step(t, s, Tick{Request: request + 100*mib, Applied: true}, at(1+i), Cooldown, None)
+	}
+	if s.Regrowths != 1 {
+		t.Errorf("regrowths = %d after one shrink, want 1", s.Regrowths)
 	}
 }
 

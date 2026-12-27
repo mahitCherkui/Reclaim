@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -14,6 +15,9 @@ import (
 
 	reclaimv1 "github.com/mahitCherkui/reclaim/operator/api/v1alpha1"
 )
+
+// patchTimeout is as long as an admission webhook may take unless told otherwise.
+const patchTimeout = 10 * time.Second
 
 func bytesQuantity(v int64) *resource.Quantity {
 	return resource.NewQuantity(v, resource.BinarySI)
@@ -53,6 +57,10 @@ func memoryOf(r corev1.ResourceRequirements) (request, limit int64) {
 func resizeState(pod *corev1.Pod, c *corev1.Container) (applied, infeasible bool, problem string) {
 	for _, cond := range pod.Status.Conditions {
 		if cond.Status != corev1.ConditionTrue {
+			continue
+		}
+		// What the kubelet said about an earlier size says nothing about this one.
+		if cond.ObservedGeneration > 0 && cond.ObservedGeneration < pod.Generation {
 			continue
 		}
 		switch cond.Type {
@@ -101,16 +109,26 @@ func qosAfter(pod *corev1.Pod, name string, request, limit int64) corev1.PodQOSC
 	}
 }
 
-// limitFor is the memory limit that goes with a request under the policy.
-func limitFor(spec *reclaimv1.ReclaimPolicySpec, request int64) int64 {
+// limitFor is the memory limit that goes with a request under the policy, for a container whose own limit
+// is given.
+func limitFor(spec *reclaimv1.ReclaimPolicySpec, request, own int64) int64 {
 	if spec.LimitPolicy == reclaimv1.LimitFollow {
 		return request
+	}
+	return own
+}
+
+// highest is the largest request the policy may set for a container whose own limit is given. Whoever
+// writes a policy must not be able to raise what the pod's owner allowed.
+func highest(spec *reclaimv1.ReclaimPolicySpec, own int64) int64 {
+	if own > 0 {
+		return min(spec.MaxMemory.Value(), own)
 	}
 	return spec.MaxMemory.Value()
 }
 
-// unsupported explains why a pod cannot be managed, or returns "".
-func unsupported(pod *corev1.Pod, spec *reclaimv1.ReclaimPolicySpec) (reason, message string) {
+// unsupported explains why a pod cannot be managed, or returns "". saved is what is known about it.
+func unsupported(pod *corev1.Pod, spec *reclaimv1.ReclaimPolicySpec, saved *reclaimv1.PodState) (reason, message string) {
 	c := findContainer(pod, spec.ContainerName)
 	if c == nil {
 		return "ContainerNotFound", fmt.Sprintf("the pod has no container named %q", spec.ContainerName)
@@ -127,44 +145,74 @@ func unsupported(pod *corev1.Pod, spec *reclaimv1.ReclaimPolicySpec) (reason, me
 	if request == 0 {
 		return "NoMemoryRequest", "the container has no memory request, so there is no reservation to lower"
 	}
-	low := spec.MinMemory.Value()
-	if now := qosAfter(pod, c.Name, request, limit); now != qosAfter(pod, c.Name, low, limitFor(spec, low)) {
-		return "QoSWouldChange", fmt.Sprintf("limitPolicy %s would change the pod's QoS class from %s, which Kubernetes forbids", spec.LimitPolicy, now)
+	own := limit
+	if saved.LimitManaged && saved.OriginalLimit != nil {
+		own = saved.OriginalLimit.Value()
+	}
+	if own == 0 && spec.LimitPolicy == reclaimv1.LimitFollow {
+		return "NoMemoryLimit", "limitPolicy Follow would add a memory limit, which Kubernetes cannot remove again in place"
+	}
+	low, high := spec.MinMemory.Value(), highest(spec, own)
+	if low > high {
+		return "LimitBelowMinimum", "the container's memory limit is below the policy's minMemory"
+	}
+	now := qosAfter(pod, c.Name, request, limit)
+	for _, size := range []int64{low, high} {
+		if now != qosAfter(pod, c.Name, size, limitFor(spec, size, own)) {
+			return "QoSWouldChange", fmt.Sprintf("a request of %s with limitPolicy %s would change the pod's QoS class from %s, which Kubernetes forbids", bytesQuantity(size), spec.LimitPolicy, now)
+		}
 	}
 	return "", ""
 }
 
-// patchMemory changes one container's memory through the resize subresource. With
-// optimistic set, it fails if the pod changed since it was read.
-func patchMemory(ctx context.Context, c client.Client, pod *corev1.Pod, container string, request, limit int64, optimistic bool) (*corev1.Pod, error) {
-	resources := map[string]any{"requests": map[string]string{"memory": bytesQuantity(request).String()}}
+type jsonOp struct {
+	Op    string `json:"op"`
+	Path  string `json:"path"`
+	Value string `json:"value"`
+}
+
+// patchMemory changes one container's memory through the resize subresource. It fails with "invalid" if the
+// container does not have the size that pod says, so it can never overwrite a change it has not seen. The
+// resource version would do that too, but every status update by the kubelet changes it. limit 0 leaves the
+// limit alone.
+func patchMemory(ctx context.Context, c client.Client, pod *corev1.Pod, container string, request, limit int64) (*corev1.Pod, error) {
+	i := slices.IndexFunc(pod.Spec.Containers, func(c corev1.Container) bool { return c.Name == container })
+	if i < 0 {
+		return nil, fmt.Errorf("no container %q", container)
+	}
+	at, has := fmt.Sprintf("/spec/containers/%d/", i), pod.Spec.Containers[i].Resources
+	ops := []jsonOp{{"test", at + "name", container}, {"test", at + "resources/requests/memory", has.Requests.Memory().String()},
+		{"replace", at + "resources/requests/memory", bytesQuantity(request).String()}}
 	if limit > 0 {
-		resources["limits"] = map[string]string{"memory": bytesQuantity(limit).String()}
+		ops = append(ops, jsonOp{"test", at + "resources/limits/memory", has.Limits.Memory().String()},
+			jsonOp{"replace", at + "resources/limits/memory", bytesQuantity(limit).String()})
 	}
-	body := map[string]any{"spec": map[string]any{"containers": []any{map[string]any{"name": container, "resources": resources}}}}
-	if optimistic {
-		body["metadata"] = map[string]any{"resourceVersion": pod.ResourceVersion}
-	}
-	raw, err := json.Marshal(body)
+	raw, err := json.Marshal(ops)
 	if err != nil {
 		return nil, err
 	}
+	// Callers hold the pod's lock, and a slow admission webhook must not hold up everything else.
+	ctx, cancel := context.WithTimeout(ctx, patchTimeout)
+	defer cancel()
 	out := pod.DeepCopy()
-	err = c.SubResource("resize").Patch(ctx, out, client.RawPatch(types.StrategicMergePatchType, raw))
+	err = c.SubResource("resize").Patch(ctx, out, client.RawPatch(types.JSONPatchType, raw))
 	return out, err
 }
 
-// ownerName is the workload behind a pod: the Deployment for a ReplicaSet's pod.
-func ownerName(pod *corev1.Pod) string {
+// owner is the workload behind a pod: the Deployment for a ReplicaSet's pod.
+func owner(pod *corev1.Pod) (kind, name string) {
 	for _, o := range pod.OwnerReferences {
 		if o.Controller != nil && *o.Controller {
-			if hash := pod.Labels["pod-template-hash"]; o.Kind == "ReplicaSet" && hash != "" {
-				return strings.TrimSuffix(o.Name, "-"+hash)
+			if hash := pod.Labels["rollouts-pod-template-hash"]; o.Kind == "ReplicaSet" && hash != "" { // Argo Rollouts
+				return "Rollout", strings.TrimSuffix(o.Name, "-"+hash)
 			}
-			return o.Name
+			if hash := pod.Labels["pod-template-hash"]; o.Kind == "ReplicaSet" && hash != "" {
+				return "Deployment", strings.TrimSuffix(o.Name, "-"+hash)
+			}
+			return o.Kind, o.Name
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // TrimPod drops fields the controller never reads before a pod enters the cache.
@@ -173,7 +221,11 @@ func TrimPod(obj any) (any, error) {
 	if !ok {
 		return obj, nil
 	}
+	paused := pod.Annotations[pausedAnnotation]
 	pod.ManagedFields, pod.Annotations = nil, nil
+	if paused != "" {
+		pod.Annotations = map[string]string{pausedAnnotation: paused}
+	}
 	pod.Spec.Volumes, pod.Spec.Affinity, pod.Spec.Tolerations = nil, nil, nil
 	for _, cs := range [][]corev1.Container{pod.Spec.InitContainers, pod.Spec.Containers} {
 		for i := range cs {

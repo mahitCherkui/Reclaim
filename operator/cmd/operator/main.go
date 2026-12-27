@@ -19,6 +19,7 @@ import (
 	reclaimv1 "github.com/mahitCherkui/reclaim/operator/api/v1alpha1"
 	"github.com/mahitCherkui/reclaim/operator/internal/agent"
 	"github.com/mahitCherkui/reclaim/operator/internal/controller"
+	"github.com/mahitCherkui/reclaim/operator/internal/guard"
 )
 
 func main() {
@@ -29,6 +30,11 @@ func main() {
 	insecure := flag.Bool("agent-insecure", false, "talk to agents without TLS; for tests only")
 	sync := flag.Duration("sync-period", 5*time.Second, "how often each pod is sampled")
 	namespace := flag.String("namespace", "", "watch one namespace; empty watches all")
+	nodeSavings := flag.Int64("max-node-savings-percent", 15, "most memory to free on one node, in percent of what it can give to pods; 0 sets no limit")
+	nodeCeiling := flag.Int64("node-savings-ceiling-percent", 0, "let that limit follow what the pods of a node were seen to use together, up to this percentage; 0 keeps it fixed")
+	nodeHistory := flag.Duration("node-history", 24*time.Hour, "how long a node is watched before its limit follows what its pods use")
+	pause := flag.Bool("pause", false, "start no shrinks anywhere; pods still grow and are restored")
+	prometheus := flag.String("prometheus-url", "", "Prometheus server for the guards of policies, for example http://prometheus.monitoring:9090")
 	opts := zap.Options{}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
@@ -40,9 +46,24 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	if *nodeSavings < 0 {
+		log.Info("--max-node-savings-percent must not be negative")
+		os.Exit(1)
+	}
+	if *nodeCeiling != 0 && (*nodeSavings == 0 || *nodeCeiling < *nodeSavings || *nodeCeiling > 100 || *nodeHistory < time.Minute) {
+		log.Info("--node-savings-ceiling-percent needs --max-node-savings-percent, must be between it and 100, and --node-history at least 1m")
+		os.Exit(1)
+	}
 	if (*tlsDir == "") != *insecure {
 		log.Info("set exactly one of --agent-tls-dir and --agent-insecure")
 		os.Exit(1)
+	}
+
+	var query guard.Query
+	if *prometheus != "" {
+		var err error
+		query, err = guard.Prometheus(*prometheus)
+		fail(err, "--prometheus-url")
 	}
 
 	scheme := runtime.NewScheme()
@@ -53,7 +74,8 @@ func main() {
 	cfg.QPS, cfg.Burst = 200, 400
 	cacheOpts := cache.Options{ByObject: map[client.Object]cache.ByObject{
 		// Pod specs can be large. Keep only what the controller reads.
-		&corev1.Pod{}: {Transform: controller.TrimPod},
+		&corev1.Pod{}:  {Transform: controller.TrimPod},
+		&corev1.Node{}: {Transform: controller.TrimNode},
 	}}
 	if *namespace != "" {
 		cacheOpts.DefaultNamespaces = map[string]cache.Config{*namespace: {}}
@@ -68,8 +90,9 @@ func main() {
 	fail(err, "manager")
 	ctx := ctrl.SetupSignalHandler()
 	fail((&controller.Reconciler{
-		Client: mgr.GetClient(), Recorder: mgr.GetEventRecorder("reclaim-operator"),
+		Client: mgr.GetClient(), Live: mgr.GetAPIReader(), Recorder: mgr.GetEventRecorder("reclaim-operator"),
 		Dial: agent.NewDialer(*tlsDir), Now: time.Now, SyncPeriod: *sync, Lifetime: ctx,
+		MaxNodeSavingsPercent: *nodeSavings, NodeSavingsCeilingPercent: *nodeCeiling, NodeHistory: *nodeHistory, Query: query, Paused: *pause,
 	}).SetupWithManager(mgr), "controller")
 	fail(mgr.AddHealthzCheck("ping", healthz.Ping), "healthz")
 	fail(mgr.AddReadyzCheck("ping", healthz.Ping), "readyz")

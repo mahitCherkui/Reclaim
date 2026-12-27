@@ -6,24 +6,48 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	reclaimv1 "github.com/mahitCherkui/reclaim/operator/api/v1alpha1"
 	"github.com/mahitCherkui/reclaim/operator/internal/agent"
+	"github.com/mahitCherkui/reclaim/operator/internal/diagnose"
+	"github.com/mahitCherkui/reclaim/operator/internal/guard"
 	"github.com/mahitCherkui/reclaim/operator/internal/machine"
 	"github.com/mahitCherkui/reclaim/operator/internal/policy"
 )
 
+var (
+	errRejected = errors.New("the API server refused a growth")
+	errMoved    = errors.New("somebody else resized the pod")
+)
+
 const (
-	backoffBase = 10 * time.Second
-	backoffMax  = 10 * time.Minute
-	watchRetry  = 500 * time.Millisecond
+	backoffBase   = 10 * time.Second
+	backoffMax    = 10 * time.Minute
+	watchRetry    = 500 * time.Millisecond
+	watchRetryMax = 30 * time.Second
+	// A growth refused this long ago and not tried again since is not needed any more.
+	rejectedFor = 2 * watchRetryMax
+	// An agent that did not answer is asked again after this long. Waiting for it holds up other pods.
+	silentRetry = 10 * time.Second
+	// How often the agent compares usage with the watermark. With Follow a late growth can get the
+	// container killed. With Fixed it only delays a reservation, and waking up costs CPU.
+	followInterval = 50 * time.Millisecond
+	fixedInterval  = 250 * time.Millisecond
+	heartbeat      = time.Second // how often the agent reports by itself
+	// The diagnosis compares the lows of periods. They start this long and double as the pod ages.
+	diagnosePeriod = 10 * time.Second
+	diagnoseEvery  = 30 * time.Second
 	// Assumed time from a burst to a larger limit until real growths have been measured.
 	initialReaction = time.Second
 )
@@ -39,30 +63,59 @@ type tracker struct {
 	pod      *corev1.Pod // newest version seen or returned by a patch
 	spec     reclaimv1.ReclaimPolicySpec
 	state    machine.State
-	history  *policy.History
+	advisor  *policy.Advisor
 	stats    agent.Stats
 	statsAt  time.Time
+	pushedAt time.Time // when the agent last sent stats by itself
 	lastSeen time.Time // last word from the agent
 	usage    int64     // most recent, from a watch or a full reading
+	used     int64     // the part of it that counts, see use
+	swap     int64
 	oomKills int64
 	origReq  int64
 	origLim  int64
+	// limitManaged says that Follow may have changed the limit. Until recorded is set, the original size is
+	// not known to be saved, and nothing may be changed.
+	limitManaged, recorded bool
+
 	reaction time.Duration
 	resizeAt time.Time // when the pending resize was patched; zero if none
 	savedAt  time.Time
-	restarts int32
+	restarts int32 // of the container, as last seen
+	settled  int32 // of those, the ones after which nothing is left to do
 	client   agent.Client
 	addr     string
+	silentAt time.Time // when the agent last failed to answer
+	silent   error
+	// unapplied is since when the node has not applied a size that nobody here is waiting for.
+	unapplied time.Time
 
-	refusal string
-	cancel  context.CancelFunc
-	rewatch context.CancelFunc // restarts the watch with a new watermark
+	recorder  *diagnose.Recorder
+	finding   diagnose.Finding
+	foundAt   time.Time
+	leakSaid  bool
+	checked   int // predictions already counted, and how many of them were right
+	right     int
+	why       string // evidence for the resize under way
+	decision  string
+	decidedAt time.Time
+	guarded   guard.State
+	guardWhy  string
+
+	waits    string // what keeps a shrink from starting
+	rejected string // why the API server refused the last growth; empty once one succeeded or none is needed
+	// When that was, and how long recoveries wait before they try again.
+	rejectedAt time.Time
+	retryAfter time.Duration
+	stopped    bool
+	cancel     context.CancelFunc
+	rewatch    context.CancelFunc // restarts the watch with a new watermark
 }
 
 func (t *tracker) config() machine.Config {
 	return machine.Config{
 		Bounds: policy.Bounds{
-			Min: t.spec.MinMemory.Value(), Max: t.spec.MaxMemory.Value(),
+			Min: t.spec.MinMemory.Value(), Max: highest(&t.spec, t.ownLimit()),
 			HeadroomPercent: int64(t.spec.HeadroomPercent), MinShrinkPercent: int64(t.spec.MinShrinkPercent),
 			GrowAtPercent: int64(t.spec.GrowAtPercent),
 		},
@@ -71,7 +124,61 @@ func (t *tracker) config() machine.Config {
 	}
 }
 
+// configure passes the policy's choices to the advisor. Callers hold mu.
+func (t *tracker) configure() {
+	learned, fixed := t.spec.Strategy == reclaimv1.StrategyLearned, t.fixed()
+	t.advisor.SetWindow(t.spec.Window.Duration)
+	// With Follow, a smaller size is a smaller limit, and tighter means more OOM kills. Only the part
+	// that adds memory is safe there.
+	t.advisor.Adaptive, t.advisor.PreGrow = learned && fixed, learned
+	t.advisor.BreakEven = t.spec.Cooldown.Duration
+	if t.spec.BreakEven != nil {
+		t.advisor.BreakEven = t.spec.BreakEven.Duration
+	}
+}
+
+func (t *tracker) fixed() bool { return t.spec.LimitPolicy == reclaimv1.LimitFixed }
+
 func (t *tracker) enforcing() bool { return t.spec.Mode == reclaimv1.ModeEnforce }
+
+// mayResize reports whether this pod's size may be changed at all. Callers hold mu.
+func (t *tracker) mayResize() bool { return t.enforcing() && t.recorded }
+
+// arm allows resizes, once the original size is known to be saved.
+func (t *tracker) arm() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.enforcing() && !t.recorded {
+		t.recorded = true
+		t.restartWatch()
+	}
+}
+
+func (t *tracker) restartWatch() {
+	if t.rewatch != nil {
+		t.rewatch() // The watermark depends on the size and the policy.
+	}
+}
+
+// ownLimit is the limit that the pod's owner chose: the present one, unless Follow changed it.
+func (t *tracker) ownLimit() int64 {
+	if t.limitManaged {
+		return t.origLim
+	}
+	_, limit := t.memory()
+	return limit
+}
+
+// limitPatch is the limit to send along with a request. 0 leaves it alone.
+func (t *tracker) limitPatch(request int64) int64 {
+	switch {
+	case !t.fixed():
+		return request
+	case t.limitManaged:
+		return t.origLim
+	}
+	return 0
+}
 
 func (t *tracker) memory() (request, limit int64) {
 	c := findContainer(t.pod, t.spec.ContainerName)
@@ -96,8 +203,13 @@ func (t *tracker) sizeOf(request, limit int64) int64 {
 
 // observe accepts a pod from the cache unless a patch of ours has already returned a newer one.
 func (t *tracker) observe(pod *corev1.Pod) {
-	if pod.Generation >= t.pod.Generation {
-		t.pod = pod
+	if pod.Generation < t.pod.Generation {
+		return
+	}
+	before := t.size()
+	t.pod = pod
+	if t.size() != before {
+		t.restartWatch()
 	}
 }
 
@@ -105,6 +217,9 @@ func (t *tracker) observe(pod *corev1.Pod) {
 func (t *tracker) connect() (agent.Client, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.stopped {
+		return nil, errors.New("the pod is no longer managed")
+	}
 	if t.pod.Status.PodIP == "" {
 		return nil, errors.New("pod has no IP address yet")
 	}
@@ -124,22 +239,41 @@ func (t *tracker) connect() (agent.Client, error) {
 	return c, nil
 }
 
-func (t *tracker) seen(usage, oomKills int64, now time.Time) {
-	t.lastSeen, t.usage = now, usage
+// use is the part of a container's usage that its size has to cover. With Follow that is all of it,
+// because the limit counts page cache too, and dropping it takes time a burst may not leave. With Fixed
+// the request only reserves memory, and nobody needs a reservation for what the kernel drops first. Page
+// cache in active use counts: the kubelet counts it too when it picks pods to evict.
+func (t *tracker) use(current, inactiveFile int64) int64 {
+	if t.fixed() {
+		return max(0, current-inactiveFile)
+	}
+	return current
+}
+
+func (t *tracker) seen(current, inactiveFile, swap, oomKills int64, now time.Time) {
+	t.lastSeen, t.usage, t.used, t.swap = now, current, t.use(current, inactiveFile), swap
 	if oomKills > t.oomKills {
 		mOOM.WithLabelValues(t.policy.Namespace, t.policy.Name).Add(float64(oomKills - t.oomKills))
 	}
 	t.oomKills = oomKills
 }
 
-// sample reads full statistics, at most once per half sync period.
+// sample reads full statistics, at most once per half sync period, and not at all while the agent
+// sends them by itself: every reading costs the service CPU.
 func (t *tracker) sample(ctx context.Context) error {
 	now := t.r.Now()
 	t.mu.Lock()
-	fresh := now.Sub(t.statsAt) < t.r.SyncPeriod/2
+	fresh := now.Sub(t.statsAt) < t.r.SyncPeriod/2 || now.Sub(t.pushedAt) < 2*heartbeat
+	silent := t.silent
+	if now.Sub(t.silentAt) >= silentRetry {
+		silent = nil
+	}
 	t.mu.Unlock()
 	if fresh {
 		return nil
+	}
+	if silent != nil {
+		return silent
 	}
 	c, err := t.connect()
 	if err != nil {
@@ -147,6 +281,11 @@ func (t *tracker) sample(ctx context.Context) error {
 	}
 	s, err := c.Stats(ctx)
 	if err != nil {
+		if status.Code(err) == codes.DeadlineExceeded { // Others fail at once and cost nothing.
+			t.mu.Lock()
+			t.silentAt, t.silent = t.r.Now(), err
+			t.mu.Unlock()
+		}
 		mAgentErrors.WithLabelValues(t.policy.Namespace, t.policy.Name, "stats").Inc()
 		return err
 	}
@@ -154,9 +293,18 @@ func (t *tracker) sample(ctx context.Context) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.stats, t.statsAt = s, now
-	t.seen(s.Current, s.OOMKills, now)
-	t.history.Add(now, s.Needed())
+	t.record(now, s.Usage)
+	t.seen(s.Current, s.InactiveFile, s.Swap, s.OOMKills, now)
+	t.advisor.Add(now, s.Needed())
 	return nil
+}
+
+// record passes a reading to the diagnosis. Callers hold mu.
+func (t *tracker) record(now time.Time, u policy.Usage) {
+	if u.Active > 0 { // An older sidecar does not send it, and without it everything looks like the application.
+		t.recorder.Add(now, diagnose.Sample{Current: u.Current, Allocated: u.Allocated, Active: u.Active, Reclaimable: u.Reclaimable,
+			File: u.InactiveFile + u.ActiveFile, Shared: u.Shared, Kernel: u.Kernel})
+	}
 }
 
 // tick runs one reconcile for the pod. mayShrink reserves a shrink slot and is only called
@@ -165,12 +313,28 @@ func (t *tracker) tick(ctx context.Context, sampleErr error, mayShrink func() bo
 	now := t.r.Now()
 	t.mu.Lock()
 	t.noteRestart(ctx)
-	if !t.enforcing() {
+	t.noteUse(now)
+	// Also corrects what was claimed for a shrink that was not started or did not work out.
+	defer func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.r.savings.set(t.pod.UID, t.saving())
+	}()
+	if !t.mayResize() {
 		t.mu.Unlock()
 		return
 	}
+	t.waits = ""
+	if t.rejected != "" && now.Sub(t.rejectedAt) >= rejectedFor {
+		t.rejected, t.retryAfter = "", 0
+	}
 	c := findContainer(t.pod, t.spec.ContainerName)
 	size := t.size()
+	if t.guarded == guard.Open && !t.state.Growing && size < t.originalSize() {
+		t.recover(ctx, size, "ObjectiveMissed", t.guardWhy)
+		t.mu.Unlock()
+		return
+	}
 	applied, infeasible, problem := resizeState(t.pod, c)
 	if applied {
 		t.resizeApplied(now)
@@ -178,7 +342,12 @@ func (t *tracker) tick(ctx context.Context, sampleErr error, mayShrink func() bo
 	cfg := t.config()
 	if size < cfg.Bounds.Max && now.Sub(t.lastSeen) >= t.spec.AgentTimeout.Duration && size < t.originalSize() {
 		// The pod can no longer say when it needs more, so give it everything.
-		t.grow(ctx, size, min(cfg.Bounds.Max, t.originalSize()), "AgentLost")
+		t.recover(ctx, size, "AgentLost", "the agent has not answered for "+now.Sub(t.lastSeen).Round(time.Second).String())
+		t.mu.Unlock()
+		return
+	}
+	if t.neverApplied(applied, now) && size < t.originalSize() {
+		t.recover(ctx, size, "NotApplied", "the node did not apply a smaller size, and nobody was waiting for it any more")
 		t.mu.Unlock()
 		return
 	}
@@ -187,35 +356,101 @@ func (t *tracker) tick(ctx context.Context, sampleErr error, mayShrink func() bo
 		return
 	}
 	tick := machine.Tick{Request: size, Applied: applied, Infeasible: infeasible, Problem: problem}
-	if sampleErr == nil && t.history.Full(now) {
+	if sampleErr == nil && t.advisor.Full(now) {
 		tick.Proposal = t.proposal()
-		tick.CanShrink = policy.WorthShrinking(size, tick.Proposal, cfg.Bounds) && (t.state.Shrinking() || mayShrink())
+		worthwhile := policy.WorthShrinking(size, tick.Proposal, cfg.Bounds)
+		if !worthwhile && policy.WorthShrinking(size, policy.Target(t.stats.Needed()-t.stats.ActiveFile, 0, 0, cfg.Bounds), cfg.Bounds) {
+			// The kubelet counts it too when it picks pods to evict, so the request covers it.
+			t.waits = "PageCacheInUse"
+		}
+		if worthwhile && !t.state.Shrinking() && t.allowed(now) {
+			tick.Proposal = t.withinNode(ctx, tick.Proposal)
+			ready := policy.WorthShrinking(size, tick.Proposal, cfg.Bounds)
+			if !ready && t.waits == "" {
+				t.waits = "NodeSavingsLimit"
+			}
+			tick.CanShrink = ready && mayShrink()
+		}
 	}
 	action := t.next(tick, now)
+	if action == machine.Purge {
+		t.why = t.advisor.Explain(now)
+	}
 	since := t.state.Since
 	t.mu.Unlock()
 	t.perform(ctx, action, since)
 }
 
-// liftLimit raises a limit that an earlier Follow policy lowered, once the policy is Fixed.
+// neverApplied reports whether the node has long failed to apply a size that the machine is not waiting for.
+// That is left when an undo fails, or when an operator dies between a patch and saving it. Callers hold mu.
+func (t *tracker) neverApplied(applied bool, now time.Time) bool {
+	if applied || t.state.Phase == machine.Resizing {
+		t.unapplied = time.Time{}
+		return false
+	}
+	if t.unapplied.IsZero() {
+		t.unapplied = now
+	}
+	return now.Sub(t.unapplied) >= t.spec.ResizeTimeout.Duration
+}
+
+func (t *tracker) paused() bool {
+	return t.r.Paused || t.spec.Paused || t.pod.Annotations[pausedAnnotation] == "true"
+}
+
+// allowed reports whether a new shrink may start, and otherwise sets waits. Callers hold mu.
+func (t *tracker) allowed(now time.Time) bool {
+	b := t.config().Bounds
+	switch {
+	case t.paused():
+		t.waits = "Paused"
+	case t.guarded != guard.Closed:
+		t.waits = objective[t.guarded]
+	case t.swap > 0:
+		// Part of what the container needs is not in its usage, so any size computed from that is too small.
+		t.waits = "Swapping"
+	case t.spec.CPUBudgetPercent > 0 && now.Before(t.state.ShrinkAfter):
+		t.waits = "CPUBudget"
+	case now.Before(t.state.NotBefore) && !t.state.Growing: // A slot taken now would only keep others waiting.
+	case !t.roomAfterPurge(b):
+		t.waits = "UsageAboveTarget" // Not even a purge that frees everything would leave room.
+	default:
+		return true
+	}
+	return false
+}
+
+// roomAfterPurge reports whether a purge that frees everything would make a shrink worthwhile. Callers hold mu.
+func (t *tracker) roomAfterPurge(b policy.Bounds) bool {
+	left := max(0, t.used-t.stats.Reclaimable)
+	return policy.WorthShrinking(t.size(), policy.SafeTarget(t.proposal(), left, b), b)
+}
+
+// liftLimit raises a limit that an earlier Follow policy lowered back to the original, once the policy
+// is Fixed.
 // It reports whether it sent a patch. Callers hold mu.
 func (t *tracker) liftLimit(ctx context.Context) bool {
 	request, limit := t.memory()
-	want := min(t.spec.MaxMemory.Value(), t.origLim)
-	if t.spec.LimitPolicy != reclaimv1.LimitFixed || t.state.Shrinking() || limit == 0 || limit >= want {
+	if !t.fixed() || !t.limitManaged || t.state.Shrinking() {
 		return false
 	}
-	pod, err := patchMemory(ctx, t.r.Client, t.pod, t.spec.ContainerName, request, limitFor(&t.spec, request), false)
-	if err != nil {
-		log.FromContext(ctx).Info("raising the limit failed", "pod", t.pod.Name, "error", err.Error())
-		return false
+	if limit < t.origLim {
+		if err := t.resize(ctx, request, t.origLim); err != nil {
+			log.FromContext(ctx).Info("raising the limit failed", "pod", t.pod.Name, "error", err.Error())
+			return false
+		}
 	}
-	t.patched(pod)
-	return true
+	t.limitManaged = false // From now on it belongs to the pod's owner again.
+	return limit < t.origLim
 }
 
 func (t *tracker) proposal() int64 {
-	return policy.Target(t.history.Peak(), t.history.GrowthRate(), t.reaction, t.config().Bounds)
+	return t.advisor.Target(t.r.Now(), t.reaction, t.fixed(), t.config().Bounds)
+}
+
+// growTarget is the size to move to when usage has crossed the watermark. Callers hold mu.
+func (t *tracker) growTarget(size, current int64, rate float64) int64 {
+	return t.advisor.GrowTarget(size, current, rate, t.fixed(), t.config().Bounds)
 }
 
 // next advances the machine and reports the change. Callers hold mu.
@@ -237,15 +472,21 @@ func (t *tracker) next(e machine.Event, now time.Time) machine.Action {
 			mib(t.state.Target), t.state.Reason, t.state.NotBefore.Sub(now).Round(time.Second))
 	case t.state.Reason == "Shrunk":
 		mResizes.WithLabelValues(append(labels, "shrink", "applied")...).Inc()
-		t.event(corev1.EventTypeNormal, "Shrunk", "Shrink", "memory request lowered from %d to %d MiB", mib(before.Previous), mib(before.Target))
+		t.event(corev1.EventTypeNormal, "Shrunk", "Shrink", "%s", t.decide("memory request lowered from %d to %d MiB: %s", mib(before.Previous), mib(before.Target), t.why))
 	case t.state.Reason == "Grown":
 		mResizes.WithLabelValues(append(labels, "grow", "applied")...).Inc()
-		t.event(corev1.EventTypeNormal, "Grown", "Grow", "memory request raised from %d to %d MiB", mib(before.Previous), mib(before.Target))
+		t.event(corev1.EventTypeNormal, "Grown", "Grow", "%s", t.decide("memory request raised from %d to %d MiB: %s", mib(before.Previous), mib(before.Target), t.why))
 	case !again && before.Growing && t.state.Growing && t.state.Phase == machine.Resizing && t.state.Reason != "GrowthPending":
 		mResizes.WithLabelValues(append(labels, "grow", t.state.Reason)...).Inc()
 		t.event(corev1.EventTypeWarning, "GrowthBlocked", "Grow", "cannot raise the memory request to %d MiB yet: %s", mib(t.state.Target), t.state.Reason)
 	}
 	return action
+}
+
+// decide records a finished resize. Callers hold mu.
+func (t *tracker) decide(format string, args ...any) string {
+	t.decision, t.decidedAt = strings.TrimSuffix(fmt.Sprintf(format, args...), ": "), t.r.Now()
+	return t.decision
 }
 
 func (t *tracker) event(kind, reason, action, format string, args ...any) {
@@ -285,7 +526,11 @@ func (t *tracker) purge(ctx context.Context, since time.Time) machine.Event {
 		return machine.Failed{Reason: "AgentUnreachable"}
 	}
 	// The ID is the same if this attempt is retried and different for the next one.
-	res, err := c.Purge(ctx, fmt.Sprintf("%.36s-%d", t.pod.UID, since.UnixMilli()))
+	id := fmt.Sprintf("%.36s-%d", t.pod.UID, since.UnixMilli())
+	res, err := c.Purge(ctx, id)
+	if status.Code(err) == codes.Unavailable { // The connection broke. The agent may have purged all the same, and then says how it went.
+		res, err = c.Purge(ctx, id)
+	}
 	if err != nil {
 		log.FromContext(ctx).Info("purge failed", "pod", t.pod.Name, "error", err.Error())
 		mAgentErrors.WithLabelValues(t.policy.Namespace, t.policy.Name, "purge").Inc()
@@ -293,6 +538,13 @@ func (t *tracker) purge(ctx context.Context, since time.Time) machine.Event {
 	}
 	mFreed.WithLabelValues(t.policy.Namespace, t.policy.Name).Add(float64(res.Freed()))
 	mPurgeSeconds.WithLabelValues(t.policy.Namespace, t.policy.Name).Observe(res.Duration.Seconds())
+	mShrinkCPU.WithLabelValues(t.policy.Namespace, t.policy.Name).Add(res.Cost.Seconds())
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	// Set here and not through the machine: the CPU is spent even if a growth cut this shrink short.
+	if wait := policy.BudgetWait(res.Cost, res.ServiceCPU, res.Elapsed, int64(t.spec.CPUBudgetPercent)); wait > 0 {
+		t.state.ShrinkAfter = t.r.Now().Add(wait)
+	}
 	return machine.PurgeDone{}
 }
 
@@ -309,8 +561,8 @@ func (t *tracker) verify(ctx context.Context) machine.Event {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.stats, t.statsAt = s, t.r.Now()
-	t.seen(s.Current, s.OOMKills, t.statsAt)
-	return machine.Verified{Current: s.Current}
+	t.seen(s.Current, s.InactiveFile, s.Swap, s.OOMKills, t.statsAt)
+	return machine.Verified{Current: t.used}
 }
 
 // applyShrink patches the pod for a shrink or its undo.
@@ -324,26 +576,51 @@ func (t *tracker) applyShrink(ctx context.Context, action machine.Action, since 
 	if action == machine.Undo {
 		target = t.state.Previous
 	}
-	// A shrink must not overwrite a change it has not seen, so it is conditional.
-	// Undoing one is not: leaving the pod too small is worse.
-	pod, err := patchMemory(ctx, t.r.Client, t.pod, t.spec.ContainerName, target, limitFor(&t.spec, target), action == machine.Resize)
-	if err != nil {
+	if err := t.resize(ctx, target, t.limitPatch(target)); err != nil {
 		log.FromContext(ctx).Info("resize patch failed", "pod", t.pod.Name, "error", err.Error())
-		if action == machine.Undo {
-			return nil // The next tick sees a request nobody asked for and waits; growth still works.
+		switch {
+		case action == machine.Undo:
+			return nil // neverApplied gives the memory back if the node never applies the smaller size.
+		case errors.Is(err, errMoved):
+			return machine.Failed{Reason: "ExternalResize"}
 		}
 		return machine.Failed{Reason: "PatchRejected"}
 	}
-	t.patched(pod)
 	return nil
+}
+
+// resize patches the pod if it still has the size it is believed to have. Otherwise it looks what size the
+// pod has now and returns errMoved. Callers hold mu.
+func (t *tracker) resize(ctx context.Context, request, limit int64) error {
+	pod, err := patchMemory(ctx, t.r.Client, t.pod, t.spec.ContainerName, request, limit)
+	if err == nil {
+		t.patched(pod)
+		return nil
+	}
+	if !apierrors.IsInvalid(err) && !apierrors.IsConflict(err) {
+		return err
+	}
+	live := &corev1.Pod{}
+	if t.r.Live.Get(ctx, client.ObjectKeyFromObject(t.pod), live) != nil || live.UID != t.pod.UID {
+		return err
+	}
+	c := findContainer(live, t.spec.ContainerName)
+	if c == nil {
+		return err
+	}
+	wasRequest, wasLimit := t.memory()
+	if request, limit := memoryOf(c.Resources); request == wasRequest && limit == wasLimit {
+		return err // The new size itself is not allowed.
+	}
+	t.pod = live
+	t.restartWatch()
+	return errMoved
 }
 
 // patched records a successful patch. Callers hold mu.
 func (t *tracker) patched(pod *corev1.Pod) {
 	t.pod, t.resizeAt = pod, t.r.Now()
-	if t.rewatch != nil {
-		t.rewatch() // The watermark depends on the request.
-	}
+	t.restartWatch()
 }
 
 func (t *tracker) resizeApplied(now time.Time) {
@@ -362,22 +639,49 @@ func (t *tracker) resizeApplied(now time.Time) {
 }
 
 // grow raises the request now. Callers hold mu.
-func (t *tracker) grow(ctx context.Context, request, target int64, reason string) bool {
-	if target <= request {
-		return true
+func (t *tracker) grow(ctx context.Context, request, target int64, reason, why string) bool {
+	err := errMoved
+	for range 3 { // If the pod has another size than believed, it may be larger already.
+		if target <= request {
+			return true
+		}
+		if err = t.resize(ctx, target, t.limitPatch(target)); !errors.Is(err, errMoved) {
+			break
+		}
+		request = t.size()
 	}
-	before := t.state
-	t.next(machine.Grow{Request: request, Target: target, Reason: reason}, t.r.Now())
-	pod, err := patchMemory(ctx, t.r.Client, t.pod, t.spec.ContainerName, target, limitFor(&t.spec, target), false)
 	if err != nil {
 		log.FromContext(ctx).Info("growth patch failed", "pod", t.pod.Name, "error", err.Error())
 		mResizes.WithLabelValues(t.policy.Namespace, t.policy.Name, "grow", "PatchRejected").Inc()
-		t.event(corev1.EventTypeWarning, "GrowthBlocked", "Grow", "cannot raise the memory request: %v", err)
-		t.state = before
+		if t.rejected != err.Error() { // Every retry fails the same way.
+			t.event(corev1.EventTypeWarning, "GrowthBlocked", "Grow", "cannot raise the memory request: %v", err)
+		}
+		t.rejected, t.rejectedAt = err.Error(), t.r.Now()
+		t.retryAfter = min(max(2*t.retryAfter, watchRetry), watchRetryMax)
 		return false
 	}
-	t.patched(pod)
+	t.rejected, t.retryAfter, t.why = "", 0, why
+	t.next(machine.Grow{Request: request, Target: target, Reason: reason}, t.r.Now())
 	return true
+}
+
+// recover gives a pod its original size back. After a refusal it waits before it asks again: every tick
+// comes here as long as the reason lasts. Callers hold mu.
+func (t *tracker) recover(ctx context.Context, size int64, reason, why string) bool {
+	if t.rejected != "" && t.r.Now().Sub(t.rejectedAt) < t.retryAfter {
+		return false
+	}
+	return t.grow(ctx, size, min(t.config().Bounds.Max, t.originalSize()), reason, why)
+}
+
+// growAhead raises the request if the pod's rhythm says a burst is about to come. Callers hold mu.
+func (t *tracker) growAhead(ctx context.Context, now time.Time) {
+	size := t.size()
+	// Time for the resize itself, for the reading that triggers it, and to be there first.
+	lead := 2*t.reaction + 2*heartbeat
+	if target := t.advisor.GrowAhead(now, size, lead, t.fixed(), t.config().Bounds); target > size && !t.state.Growing && t.rejected == "" {
+		t.grow(ctx, size, target, "Predicted", "earlier quiet periods that reached this age were about to end")
+	}
 }
 
 // outOfMemory reports whether a container was, or may have been, OOM killed. containerd learns of
@@ -391,134 +695,25 @@ func outOfMemory(term *corev1.ContainerStateTerminated) bool {
 // restart into the same small limit. Callers hold mu.
 func (t *tracker) noteRestart(ctx context.Context) {
 	st := findStatus(t.pod, t.spec.ContainerName)
-	if st == nil || st.RestartCount <= t.restarts {
+	if st == nil || st.RestartCount <= t.settled {
 		return
 	}
-	mRestarts.WithLabelValues(t.policy.Namespace, t.policy.Name).Add(float64(st.RestartCount - t.restarts))
-	t.restarts = st.RestartCount
-	t.oomKills = 0 // The counter belongs to the old cgroup.
-	if !outOfMemory(st.LastTerminationState.Terminated) {
-		return
-	}
-	mOOM.WithLabelValues(t.policy.Namespace, t.policy.Name).Inc()
-	if size := t.size(); t.enforcing() && size < t.originalSize() {
-		t.grow(ctx, size, min(t.spec.MaxMemory.Value(), t.originalSize()), "OOMKilled")
-	}
-}
-
-// watch follows the agent's usage stream for the pod's lifetime and grows on demand.
-func (t *tracker) watch(ctx context.Context) {
-	for ctx.Err() == nil {
-		if err := t.watchOnce(ctx); err != nil && ctx.Err() == nil {
-			select {
-			case <-ctx.Done():
-			case <-time.After(watchRetry):
-			}
+	killed := outOfMemory(st.LastTerminationState.Terminated)
+	if st.RestartCount > t.restarts {
+		mRestarts.WithLabelValues(t.policy.Namespace, t.policy.Name).Add(float64(st.RestartCount - t.restarts))
+		t.restarts = st.RestartCount
+		t.oomKills = 0 // The counter belongs to the old cgroup.
+		// So does the growth seen so far. The finding stays until there is a new one.
+		t.recorder = diagnose.NewRecorder(diagnosePeriod)
+		if killed {
+			mOOM.WithLabelValues(t.policy.Namespace, t.policy.Name).Inc()
 		}
 	}
-}
-
-func (t *tracker) watchOnce(ctx context.Context) error {
-	c, err := t.connect()
-	if err != nil {
-		return err
+	if size := t.size(); killed && t.mayResize() && size < t.originalSize() &&
+		!t.recover(ctx, size, "OOMKilled", "the container was killed for lack of memory") {
+		return // The next tick tries again.
 	}
-	watchCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	t.mu.Lock()
-	t.rewatch = cancel
-	size := t.size()
-	watermark := int64(0)
-	if bounds := t.config().Bounds; t.enforcing() && size < bounds.Max {
-		watermark = bounds.Watermark(size)
-	}
-	t.mu.Unlock()
-
-	var failed error
-	err = c.Watch(watchCtx, watermark, func(e agent.Event) {
-		start := t.r.Now()
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		previous, previousAt := t.usage, t.lastSeen
-		t.seen(e.Current, e.OOMKills, start)
-		if e.Heap != nil { // Once a second: often enough to catch short bursts.
-			t.history.Add(start, e.Heap.Needed())
-		}
-		if !e.Above || !t.enforcing() || watchCtx.Err() != nil {
-			return
-		}
-		// Usage counts pages a purge could free, but asking would take time the pod may not have.
-		t.history.Add(start, e.Current)
-		rate := 0.0
-		if dt := start.Sub(previousAt).Seconds(); dt > 0 && e.Current > previous {
-			rate = float64(e.Current-previous) / dt
-		}
-		current := t.size()
-		if !t.grow(ctx, current, policy.Grow(current, e.Current, rate, t.config().Bounds), "Pressure") {
-			failed = errors.New("growth patch failed")
-			cancel()
-			return
-		}
-		mGrowSeconds.WithLabelValues(t.policy.Namespace, t.policy.Name).Observe(t.r.Now().Sub(start).Seconds())
-	})
-	if failed != nil {
-		return failed
-	}
-	if watchCtx.Err() != nil {
-		return nil // Restarted on purpose.
-	}
-	mAgentErrors.WithLabelValues(t.policy.Namespace, t.policy.Name, "watch").Inc()
-	return err
-}
-
-// report publishes metrics and returns the state to save.
-func (t *tracker) report(now time.Time) reclaimv1.PodState {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	request, limit := t.memory()
-	l := []string{t.policy.Namespace, t.policy.Name, t.pod.Name}
-	mUsage.WithLabelValues(l...).Set(float64(t.usage))
-	mNeeded.WithLabelValues(l...).Set(float64(t.stats.Needed()))
-	mReclaimable.WithLabelValues(l...).Set(float64(t.stats.Reclaimable))
-	mAllocated.WithLabelValues(l...).Set(float64(t.stats.Allocated))
-	mRequest.WithLabelValues(l...).Set(float64(request))
-	mLimit.WithLabelValues(l...).Set(float64(limit))
-	mOriginal.WithLabelValues(l...).Set(float64(t.origReq))
-	up := 0.0
-	if now.Sub(t.lastSeen) < t.r.SyncPeriod*2 && !t.statsAt.IsZero() {
-		up = 1
-	}
-	mAgentUp.WithLabelValues(l...).Set(up)
-	if !t.savedAt.IsZero() && request < t.origReq {
-		mSaved.WithLabelValues(l[:2]...).Add(float64(t.origReq-request) * now.Sub(t.savedAt).Seconds())
-	}
-	t.savedAt = now
-
-	s := t.state
-	out := reclaimv1.PodState{
-		Name: t.pod.Name, UID: string(t.pod.UID), Phase: string(s.Phase), Reason: s.Reason,
-		Since: timePtr(s.Since), NotBefore: timePtr(s.NotBefore), ShrunkAt: timePtr(s.ShrunkAt),
-		Request: bytesQuantity(request), Growing: s.Growing, Failures: int32(s.Failures), Regrowths: int32(s.Regrowths),
-		Reclaimable: bytesQuantity(t.stats.Reclaimable), OriginalRequest: bytesQuantity(t.origReq), OriginalLimit: bytesQuantity(t.origLim),
-	}
-	switch {
-	case s.Phase == machine.Resizing || s.Phase == machine.Backoff:
-		out.Target, out.Previous = bytesQuantity(s.Target), bytesQuantity(s.Previous)
-	case t.history.Full(now) && !t.statsAt.IsZero():
-		out.Target = bytesQuantity(t.proposal())
-	}
-	if out.Target != nil {
-		mTarget.WithLabelValues(l...).Set(float64(out.Target.Value()))
-	}
-	if !t.enforcing() {
-		out.Phase, out.Reason = observing, "ObserveMode"
-	}
-	if up == 0 {
-		out.Message = "the agent does not answer; is the sidecar running and libreclaim.so preloaded?"
-	}
-	mPhase.DeletePartialMatch(map[string]string{"namespace": l[0], "policy": l[1], "pod": l[2]})
-	mPhase.WithLabelValues(append(l, out.Phase)...).Set(1)
-	return out
+	t.settled = st.RestartCount
 }
 
 // stop ends the watch and closes the connection.
@@ -528,24 +723,10 @@ func (t *tracker) stop() {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.stopped = true
 	if t.client != nil {
 		_ = t.client.Close()
 		t.client = nil
 	}
 	forgetPod(t.policy.Namespace, t.policy.Name, t.pod.Name)
-}
-
-func timePtr(v time.Time) *metav1.Time {
-	if v.IsZero() {
-		return nil
-	}
-	m := metav1.NewTime(v)
-	return &m
-}
-
-func timeOf(v *metav1.Time) time.Time {
-	if v == nil {
-		return time.Time{}
-	}
-	return v.Time
 }

@@ -54,7 +54,7 @@ func run() error {
 		fmt.Printf("freed %s in %s\n", mib(r.Freed()), r.Duration)
 	case "watch":
 		mark, _ := strconv.ParseInt(flag.Arg(1), 10, 64)
-		return c.Watch(ctx, mark<<20, func(e agent.Event) {
+		return c.Watch(ctx, agent.Watch{Watermark: mark << 20}, func(e agent.Event) {
 			fmt.Printf("%s usage %s above=%v\n", time.Now().Format("15:04:05.000"), mib(e.Current), e.Above)
 		})
 	case "bench":

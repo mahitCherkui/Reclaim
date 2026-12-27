@@ -40,8 +40,10 @@ type State struct {
 	Previous  int64     // the request to restore if a shrink fails
 	Growing   bool      // Resizing upward
 	Failures  int       // in a row
-	ShrunkAt  time.Time // when the last shrink was applied
+	ShrunkAt  time.Time // when the last shrink was applied; zero once a growth has followed it
 	Regrowths int       // growths in a row that soon followed a shrink
+	// ShrinkAfter is when the CPU budget allows the next shrink. The caller sets and checks it.
+	ShrinkAfter time.Time
 }
 
 // Shrinking reports whether the pod holds one of the policy's shrink slots.
@@ -115,24 +117,23 @@ func Next(s State, e Event, c Config, now time.Time) (State, Action) {
 	switch e := e.(type) {
 	case Grow:
 		next := State{Phase: Resizing, Reason: e.Reason, Since: now, Target: e.Target,
-			Previous: e.Request, Growing: true, ShrunkAt: s.ShrunkAt, Regrowths: s.Regrowths}
+			Previous: e.Request, Growing: true, Regrowths: s.Regrowths, ShrinkAfter: s.ShrinkAfter}
 		// A shrink that had to be taken back at once was a mistake. Each one in a row
-		// doubles the wait before the next, so a pod cannot oscillate.
-		if !s.Growing {
-			if !s.ShrunkAt.IsZero() && now.Sub(s.ShrunkAt) < 2*c.Cooldown {
-				next.Regrowths++
-			} else {
-				next.Regrowths = 0
-			}
+		// doubles the wait before the next, so a pod cannot oscillate. One burst can take several
+		// growths, so only the first after a shrink counts. A calm period clears the penalty.
+		calm := func(since time.Time) bool { return now.Sub(since) >= 2*c.Cooldown }
+		switch {
+		case !s.ShrunkAt.IsZero() && !calm(s.ShrunkAt):
+			next.Regrowths++
+		case !s.ShrunkAt.IsZero() || calm(s.Since):
+			next.Regrowths = 0
 		}
 		return next, Resize
 	case Failed:
 		if s.Shrinking() {
-			undo := None
-			if s.Phase == Resizing {
-				undo = Undo
-			}
-			return s.fail(e.Reason, c, now), undo
+			// Nothing to undo: a refused patch changed nothing, and overwriting whatever is there now could
+			// destroy a change by somebody else.
+			return s.fail(e.Reason, c, now), None
 		}
 		if s.Growing { // Keep asking: a refused growth is retried on the next event or tick.
 			s.Reason = e.Reason

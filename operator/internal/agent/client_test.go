@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math"
 	"math/big"
 	"net"
@@ -34,7 +35,8 @@ func (f fakeServer) GetStats(context.Context, *agentpb.GetStatsRequest) (*agentp
 }
 
 func (fakeServer) Purge(_ context.Context, r *agentpb.PurgeRequest) (*agentpb.PurgeResult, error) {
-	return &agentpb.PurgeResult{BeforeBytes: 100, AfterBytes: uint64(len(r.GetRequestId())), DurationUs: 1500}, nil
+	return &agentpb.PurgeResult{BeforeBytes: 100, AfterBytes: uint64(len(r.GetRequestId())), DurationUs: 1500,
+		CostCpuUs: 2500, ServiceCpuUs: 3000, ServiceElapsedUs: 9000}, nil
 }
 
 func (fakeServer) WatchPressure(r *agentpb.WatchRequest, s grpc.ServerStreamingServer[agentpb.PressureEvent]) error {
@@ -144,11 +146,12 @@ func TestCalls(t *testing.T) {
 		t.Errorf("stats = %+v", s)
 	}
 	p, err := c.Purge(t.Context(), "abc")
-	if err != nil || p.Freed() != 97 || p.Duration != 1500*time.Microsecond {
+	if err != nil || p.Freed() != 97 || p.Duration != 1500*time.Microsecond ||
+		p.Cost != 2500*time.Microsecond || p.ServiceCPU != 3*time.Millisecond || p.Elapsed != 9*time.Millisecond {
 		t.Errorf("purge = %+v, %v", p, err)
 	}
 	var got []Event
-	if err := c.Watch(t.Context(), 42, func(e Event) { got = append(got, e) }); err == nil {
+	if err := c.Watch(t.Context(), Watch{Watermark: 42}, func(e Event) { got = append(got, e) }); err == nil {
 		t.Error("a watch that ends must say why")
 	}
 	if len(got) != 2 || got[0].Heap == nil || got[0].Heap.Reclaimable != 3 || got[0].Heap.Allocated != 2 || got[1].Current != 42 || !got[1].Above || got[1].Heap != nil {
@@ -204,6 +207,23 @@ func TestRotatedCertificatesAreUsedForNewConnections(t *testing.T) {
 	renewed.write(dir, "reclaim-operator")
 	if err := try(); err != nil {
 		t.Errorf("after rotation: %v", err)
+	}
+}
+
+type floodingServer struct{ fakeServer }
+
+func (floodingServer) WatchPressure(_ *agentpb.WatchRequest, s grpc.ServerStreamingServer[agentpb.PressureEvent]) error {
+	for s.Send(&agentpb.PressureEvent{CurrentBytes: 1}) == nil {
+	}
+	return nil
+}
+
+func TestAFloodOfEventsEndsTheWatch(t *testing.T) {
+	c := dial(t, "", serve(t, nil, "", floodingServer{}))
+	n := 0
+	err := c.Watch(t.Context(), Watch{}, func(Event) { n++ })
+	if !errors.Is(err, errFlood) || n > maxEvents {
+		t.Errorf("got %v after %d events", err, n)
 	}
 }
 

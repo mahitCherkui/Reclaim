@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	reclaimv1 "github.com/mahitCherkui/reclaim/operator/api/v1alpha1"
 )
@@ -32,6 +33,7 @@ func (h *harness) wantPatches(want ...string) {
 }
 
 func TestObserveReportsAndChangesNothing(t *testing.T) {
+	t.Parallel()
 	h, a := one(t, func(s *reclaimv1.ReclaimPolicySpec) { s.Mode = reclaimv1.ModeObserve })
 	h.run(30, true)
 	h.wantPatches()
@@ -44,6 +46,7 @@ func TestObserveReportsAndChangesNothing(t *testing.T) {
 }
 
 func TestObserveKeepsManualChanges(t *testing.T) {
+	t.Parallel()
 	h, _ := one(t, func(s *reclaimv1.ReclaimPolicySpec) { s.Mode = reclaimv1.ModeObserve })
 	h.run(3, true)
 	var pod corev1.Pod
@@ -60,6 +63,7 @@ func TestObserveKeepsManualChanges(t *testing.T) {
 }
 
 func TestShrinkCycle(t *testing.T) {
+	t.Parallel()
 	h, a := one(t, nil)
 	h.run(9, true)
 	h.wantPatches() // The window is not full yet.
@@ -76,6 +80,7 @@ func TestShrinkCycle(t *testing.T) {
 }
 
 func TestFollowMovesTheLimitToo(t *testing.T) {
+	t.Parallel()
 	h, _ := one(t, func(s *reclaimv1.ReclaimPolicySpec) { s.LimitPolicy = reclaimv1.LimitFollow })
 	h.run(15, true)
 	h.wantPatches("a 263 263")
@@ -94,6 +99,7 @@ func (h *harness) setLimitPolicy(l reclaimv1.LimitPolicy) {
 }
 
 func TestSwitchingLimitPolicyMovesTheLimit(t *testing.T) {
+	t.Parallel()
 	h, _ := one(t, nil)
 	h.run(14, true)
 	h.setLimitPolicy(reclaimv1.LimitFollow)
@@ -105,6 +111,7 @@ func TestSwitchingLimitPolicyMovesTheLimit(t *testing.T) {
 }
 
 func TestSwitchingToFollowNeverLowersTheLimitUnderPressure(t *testing.T) {
+	t.Parallel()
 	h, a := one(t, nil)
 	h.run(14, true)
 	h.wantPatches(shrunk)
@@ -127,6 +134,7 @@ func TestSwitchingToFollowNeverLowersTheLimitUnderPressure(t *testing.T) {
 }
 
 func TestOriginalSizeIsSavedBeforeTheFirstPatch(t *testing.T) {
+	t.Parallel()
 	h, _ := one(t, func(s *reclaimv1.ReclaimPolicySpec) { s.Window.Duration = 0 })
 	h.reconcile()
 	h.wantPatches()
@@ -138,23 +146,89 @@ func TestOriginalSizeIsSavedBeforeTheFirstPatch(t *testing.T) {
 }
 
 func TestPressureGrowsAtOnce(t *testing.T) {
+	t.Parallel()
 	h, a := one(t, nil)
 	h.run(14, true)
 	h.wantPatches(shrunk)
 	h.watching(a)
 	a.burst(230 * mib) // No reconcile is needed.
 	h.eventually("growth", func() bool { return len(h.seen()) == 2 })
-	h.wantPatches(shrunk, "a 395 1024") // 1.5 x 263
+	h.wantPatches(shrunk, "a 316 1024") // 1.2 x 263
 	h.kubelet()
 	h.reconcile()
 	if s := h.state("a"); s.Reason != "Grown" {
 		t.Errorf("state = %+v", s)
 	}
 	h.run(15, true)
-	h.wantPatches(shrunk, "a 395 1024") // Cooldown after growth, or the pod is cut mid-burst.
+	h.wantPatches(shrunk, "a 316 1024") // Cooldown after growth, or the pod is cut mid-burst.
+}
+
+func TestReturningBurstGetsItsEarlierSizeAtOnce(t *testing.T) {
+	t.Parallel()
+	h, a := one(t, nil)
+	a.burst(600 * mib)
+	h.run(3, true)
+	a.burst(200 * mib)
+	h.run(40, true)
+	h.wantPatches("a 788 1024", shrunk) // The first shrink still has the burst in its window.
+	h.watching(a)
+	a.burst(230 * mib) // The start of the same burst.
+	h.eventually("growth", func() bool { return len(h.seen()) == 3 })
+	h.wantPatches("a 788 1024", shrunk, "a 788 1024") // 600 x 1.05 / 0.8
+}
+
+func TestFollowOvershootsBecauseItsLimitMoves(t *testing.T) {
+	t.Parallel()
+	h, a := one(t, func(s *reclaimv1.ReclaimPolicySpec) { s.LimitPolicy = reclaimv1.LimitFollow })
+	h.run(14, true)
+	h.wantPatches("a 263 263")
+	h.watching(a)
+	a.burst(230 * mib)
+	h.eventually("growth", func() bool { return len(h.seen()) == 2 })
+	if got := h.seen()[1]; got == "a 316 316" {
+		t.Errorf("patch = %q: too little room for a burst that is still climbing", got)
+	}
+}
+
+func TestFollowIsWatchedMoreClosely(t *testing.T) {
+	t.Parallel()
+	for limit, want := range map[reclaimv1.LimitPolicy]time.Duration{reclaimv1.LimitFixed: 250 * time.Millisecond, reclaimv1.LimitFollow: 50 * time.Millisecond} {
+		h, a := one(t, func(s *reclaimv1.ReclaimPolicySpec) { s.LimitPolicy = limit })
+		h.run(3, true)
+		h.eventually("a watch", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.interval == want })
+	}
+}
+
+func TestPushedStatisticsReplaceReadingsUntilTheyStop(t *testing.T) {
+	t.Parallel()
+	h, a := one(t, nil)
+	h.run(3, true)
+	h.eventually("a watch", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return len(a.watchers) > 0 })
+	a.set(func() { a.dirty, a.reads = 77*mib, 0 })
+	a.beat()
+	h.eventually("the pushed statistics", func() bool {
+		for _, tr := range h.r.trackers {
+			tr.mu.Lock()
+			defer tr.mu.Unlock()
+			return tr.stats.Reclaimable == 77*mib
+		}
+		return false
+	})
+	reads := func() int { a.mu.Lock(); defer a.mu.Unlock(); return a.reads }
+	h.advance(1500 * time.Millisecond) // Longer than a reading of our own would last.
+	h.reconcile()
+	if n := reads(); n != 0 {
+		t.Errorf("%d readings although the agent sends them by itself", n)
+	}
+	h.advance(time.Second)
+	h.reconcile()
+	if reads() == 0 {
+		t.Error("no reading although the agent has fallen silent")
+	}
 }
 
 func TestSecondGrowthIsNotAFailure(t *testing.T) {
+	t.Parallel()
 	h, a := one(t, nil)
 	h.run(14, true)
 	h.watching(a)
@@ -171,6 +245,7 @@ func TestSecondGrowthIsNotAFailure(t *testing.T) {
 }
 
 func TestGrowthIsRetriedAfterAnAPIFailure(t *testing.T) {
+	t.Parallel()
 	h, a := one(t, nil)
 	h.run(14, true)
 	h.watching(a)
@@ -201,6 +276,7 @@ func drain(h *harness) string {
 }
 
 func TestFailedPurgeChangesNothing(t *testing.T) {
+	t.Parallel()
 	h, a := one(t, nil)
 	a.purgeErr = errors.New("no")
 	h.run(14, true)
@@ -217,6 +293,7 @@ func TestFailedPurgeChangesNothing(t *testing.T) {
 }
 
 func TestStuckResizeIsUndone(t *testing.T) {
+	t.Parallel()
 	h, _ := one(t, nil)
 	h.run(12, false)
 	h.wantPatches(shrunk)
@@ -228,6 +305,7 @@ func TestStuckResizeIsUndone(t *testing.T) {
 }
 
 func TestOperatorRestartMidResize(t *testing.T) {
+	t.Parallel()
 	h, _ := one(t, nil)
 	h.run(12, false)
 	h.wantPatches(shrunk)
@@ -245,6 +323,7 @@ func TestOperatorRestartMidResize(t *testing.T) {
 }
 
 func TestLostAgentGetsMemoryBack(t *testing.T) {
+	t.Parallel()
 	h, a := one(t, nil)
 	h.run(14, true)
 	h.wantPatches(shrunk)
@@ -258,6 +337,7 @@ func TestLostAgentGetsMemoryBack(t *testing.T) {
 }
 
 func TestDeletingThePolicyRestoresPods(t *testing.T) {
+	t.Parallel()
 	h, _ := one(t, nil)
 	h.run(14, true)
 	p := testPolicy(nil)
@@ -266,12 +346,18 @@ func TestDeletingThePolicyRestoresPods(t *testing.T) {
 	}
 	h.reconcile()
 	h.wantPatches(shrunk, "a 1024 1024")
+	if err := h.c.Get(h.ctx, client.ObjectKeyFromObject(p), p); err != nil {
+		t.Fatal("the policy went before the node had applied the original size")
+	}
+	h.kubelet()
+	h.reconcile()
 	if err := h.c.Get(h.ctx, client.ObjectKeyFromObject(p), p); err == nil {
 		t.Error("the policy should be gone")
 	}
 }
 
 func TestSwitchingToObserveRestoresPods(t *testing.T) {
+	t.Parallel()
 	h, _ := one(t, nil)
 	h.run(14, true)
 	var p reclaimv1.ReclaimPolicy
@@ -287,6 +373,7 @@ func TestSwitchingToObserveRestoresPods(t *testing.T) {
 }
 
 func TestNarrowingTheSelectorRestoresPodsLeftBehind(t *testing.T) {
+	t.Parallel()
 	h, _ := one(t, nil)
 	h.run(14, true)
 	h.wantPatches(shrunk)
@@ -303,6 +390,7 @@ func TestNarrowingTheSelectorRestoresPodsLeftBehind(t *testing.T) {
 }
 
 func TestPodTakenOverIsRestoredOnce(t *testing.T) {
+	t.Parallel()
 	h, _ := one(t, nil)
 	h.run(14, true)
 	h.wantPatches(shrunk)
@@ -330,6 +418,7 @@ func TestPodTakenOverIsRestoredOnce(t *testing.T) {
 }
 
 func TestOOMKilledContainerGetsMemoryBack(t *testing.T) {
+	t.Parallel()
 	for name, term := range map[string]corev1.ContainerStateTerminated{
 		"reported":   {Reason: "OOMKilled", ExitCode: 137},
 		"unreported": {Reason: "Error", ExitCode: 137},
@@ -358,6 +447,7 @@ func testKilled(t *testing.T, term corev1.ContainerStateTerminated, want ...stri
 }
 
 func TestShrinksAreStaggered(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, testPolicy(nil), testPod("a", "1.1.1.1", "1Gi", "1Gi"), testPod("b", "1.1.1.2", "1Gi", "1Gi"), testPod("c", "1.1.1.3", "1Gi", "1Gi"))
 	for _, ip := range []string{"1.1.1.1", "1.1.1.2", "1.1.1.3"} {
 		h.agent(ip, 200*mib, 700*mib)
@@ -373,6 +463,7 @@ func TestShrinksAreStaggered(t *testing.T) {
 }
 
 func TestOlderPolicyWins(t *testing.T) {
+	t.Parallel()
 	older := testPolicy(nil)
 	older.Name, older.CreationTimestamp = "older", metav1.Unix(1, 0)
 	h := newHarness(t, testPolicy(nil), older, testPod("a", "1.1.1.1", "1Gi", "1Gi"))
@@ -385,6 +476,7 @@ func TestOlderPolicyWins(t *testing.T) {
 }
 
 func TestUnsupportedPods(t *testing.T) {
+	t.Parallel()
 	follow := func(s *reclaimv1.ReclaimPolicySpec) { s.LimitPolicy = reclaimv1.LimitFollow }
 	guaranteed := func(p *corev1.Pod) {
 		p.Spec.Containers[0].Resources.Limits["cpu"] = p.Spec.Containers[0].Resources.Requests["cpu"]
@@ -404,7 +496,9 @@ func TestUnsupportedPods(t *testing.T) {
 		"restart needed": {func(p *corev1.Pod) {
 			p.Spec.Containers[0].ResizePolicy = []corev1.ContainerResizePolicy{{ResourceName: "memory", RestartPolicy: corev1.RestartContainer}}
 		}, nil, "RestartRequired"},
-		"pod-level resources": {func(p *corev1.Pod) { p.Spec.Resources = &corev1.ResourceRequirements{} }, nil, "PodLevelResources"},
+		"no limit with Follow": {func(p *corev1.Pod) { delete(p.Spec.Containers[0].Resources.Limits, "memory") }, follow, "NoMemoryLimit"},
+		"no limit with Fixed":  {func(p *corev1.Pod) { delete(p.Spec.Containers[0].Resources.Limits, "memory") }, nil, ""},
+		"pod-level resources":  {func(p *corev1.Pod) { p.Spec.Resources = &corev1.ResourceRequirements{} }, nil, "PodLevelResources"},
 	} {
 		pod := testPod("a", "", "512Mi", "1Gi")
 		if name == "guaranteed with Follow" || name == "guaranteed with Fixed" {
@@ -413,13 +507,14 @@ func TestUnsupportedPods(t *testing.T) {
 		if c.pod != nil {
 			c.pod(pod)
 		}
-		if got, _ := unsupported(pod, &testPolicy(c.policy).Spec); got != c.want {
+		if got, _ := unsupported(pod, &testPolicy(c.policy).Spec, &reclaimv1.PodState{}); got != c.want {
 			t.Errorf("%s: got %q, want %q", name, got, c.want)
 		}
 	}
 }
 
 func TestResizeState(t *testing.T) {
+	t.Parallel()
 	pod := testPod("a", "", "512Mi", "1Gi")
 	check := func(what string, applied, infeasible bool, problem string) {
 		t.Helper()
@@ -438,17 +533,19 @@ func TestResizeState(t *testing.T) {
 }
 
 func TestOwnerName(t *testing.T) {
+	t.Parallel()
 	yes := true
 	pod := testPod("web-5d9c-x", "", "1Gi", "1Gi")
 	pod.Labels["pod-template-hash"] = "5d9c"
 	pod.OwnerReferences = []metav1.OwnerReference{{Kind: "ReplicaSet", Name: "web-5d9c", Controller: &yes}}
-	if got := ownerName(pod); got != "web" {
-		t.Errorf("got %q", got)
+	if kind, name := owner(pod); kind != "Deployment" || name != "web" {
+		t.Errorf("got %s %q", kind, name)
 	}
 }
 
 // Many pods with bursts and reconciles at the same time, for the race detector.
 func TestConcurrentGrowthAndReconcile(t *testing.T) {
+	t.Parallel()
 	h, a := one(t, func(s *reclaimv1.ReclaimPolicySpec) { s.Window.Duration, s.Cooldown.Duration = 0, 0 })
 	done := make(chan struct{})
 	go func() {
@@ -468,5 +565,128 @@ func TestConcurrentGrowthAndReconcile(t *testing.T) {
 			h.kubelet()
 			h.advance(time.Second)
 		}
+	}
+}
+
+// purgesAfter lets a pod shrink, takes the memory back with a burst, and counts purges once the
+// normal cooldown is long over.
+func purgesAfter(t *testing.T, h *harness, a *fakeAgent, seconds int) int {
+	t.Helper()
+	h.run(14, true)
+	h.wantPatches(shrunk)
+	h.watching(a)
+	a.burst(900 * mib)
+	h.eventually("a growth", func() bool { return len(h.seen()) == 2 })
+	a.set(func() { a.live, a.dirty = 200*mib, 700*mib })
+	h.run(seconds, true)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.purges)
+}
+
+func TestTheCPUBudgetSpacesShrinks(t *testing.T) {
+	t.Parallel()
+	// 6 s of CPU at 2% of one core pays for itself in 300 s.
+	h, a := one(t, func(s *reclaimv1.ReclaimPolicySpec) { s.CPUBudgetPercent = 2 })
+	a.cost = 6 * time.Second
+	if n := purgesAfter(t, h, a, 200); n != 1 {
+		t.Fatalf("%d purges within the budget's wait, want 1", n)
+	}
+	h.startOperator() // The wait must survive a restart and the growth.
+	h.run(60, true)
+	if n := len(a.purges); n != 1 {
+		t.Fatalf("%d purges after a restart, want 1", n)
+	}
+	h.run(60, true)
+	if n := len(a.purges); n != 2 {
+		t.Fatalf("%d purges once the wait was over, want 2", n)
+	}
+}
+
+func TestWithoutABudgetTheCooldownDecides(t *testing.T) {
+	t.Parallel()
+	h, a := one(t, nil)
+	a.cost = 6 * time.Second
+	if n := purgesAfter(t, h, a, 200); n != 2 {
+		t.Fatalf("%d purges, want 2", n)
+	}
+}
+
+func TestPausedPodsGrowButDoNotShrink(t *testing.T) {
+	annotated := testPod("a", "1.1.1.1", "512Mi", "1Gi")
+	annotated.Annotations = map[string]string{"reclaim.dev/paused": "true", "other": "x"}
+	if _, err := TrimPod(annotated); err != nil { // as the cache does
+		t.Fatal(err)
+	}
+	for name, objs := range map[string][]client.Object{
+		"by policy":     {testPolicy(func(s *reclaimv1.ReclaimPolicySpec) { s.Paused = true }), testPod("a", "1.1.1.1", "512Mi", "1Gi")},
+		"by annotation": {testPolicy(nil), annotated},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, objs...)
+			a := h.agent("1.1.1.1", 200*mib, 100*mib)
+			h.run(30, true)
+			h.wantPatches()
+			if s := h.state("a"); s.Phase != "Stable" || s.Reason != "Paused" {
+				t.Errorf("state = %+v", s)
+			}
+			h.watching(a)
+			a.burst(500 * mib)
+			h.eventually("a growth", func() bool { return len(h.seen()) == 1 })
+		})
+	}
+}
+
+// gaugeOf reads one pod's gauge the way Prometheus would.
+func gaugeOf(t *testing.T, name, pod string) float64 {
+	t.Helper()
+	families, err := metrics.Registry.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range families {
+		if f.GetName() != name {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			labels := map[string]string{}
+			for _, l := range m.GetLabel() {
+				labels[l.GetName()] = l.GetValue()
+			}
+			if labels["pod"] == pod && labels["policy"] == "p" {
+				return m.GetGauge().GetValue()
+			}
+		}
+	}
+	t.Fatalf("no %s for pod %s", name, pod)
+	return 0
+}
+
+func TestBlockedGrowthShowsInTheMetrics(t *testing.T) {
+	h, a := one(t, nil)
+	h.run(14, true)
+	h.watching(a)
+	a.burst(230 * mib)
+	h.eventually("growth", func() bool { return len(h.seen()) == 2 })
+	h.reconcile()
+	if v := gaugeOf(t, "reclaim_growth_blocked", "a"); v != 0 {
+		t.Errorf("blocked = %v right after the patch", v)
+	}
+	var pod corev1.Pod
+	if err := h.c.Get(h.ctx, types.NamespacedName{Namespace: "ns", Name: "a"}, &pod); err != nil {
+		t.Fatal(err)
+	}
+	pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodResizePending, Status: "True", Reason: corev1.PodReasonDeferred}}
+	if err := h.c.Status().Update(h.ctx, &pod); err != nil {
+		t.Fatal(err)
+	}
+	h.reconcile()
+	if v := gaugeOf(t, "reclaim_growth_blocked", "a"); v != 1 {
+		t.Errorf("blocked = %v while the node has no room", v)
+	}
+	h.kubelet()
+	h.reconcile()
+	if v := gaugeOf(t, "reclaim_growth_blocked", "a"); v != 0 {
+		t.Errorf("blocked = %v after the growth was applied", v)
 	}
 }
