@@ -2,6 +2,7 @@
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
+#include <poll.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -252,23 +253,32 @@ TEST_F(ServerTest, AFailureToReadUsageIsNoReading) {
 // What a daemon does when it starts: close everything, then open files of its own, which get the
 // numbers the library was using.
 TEST_F(ServerTest, SurvivesAHostThatClosesItsDescriptors) {
-  agent::LibConnection before(path_);
-  ASSERT_TRUE(before.Call<wire::Usage>(wire::Type::kGetUsage, wire::Type::kUsage, 1s));
+  const int client = test::ConnectTo(path_);
+  ASSERT_GE(client, 0);
+  // Once it answers, the server has accepted the connection.
+  wire::Buffer out;
+  const auto size = static_cast<ssize_t>(wire::Encode(out, wire::Type::kGetUsage));
+  ASSERT_EQ(::send(client, out.data(), static_cast<size_t>(size), 0), size);
+  pollfd answer{client, POLLIN, 0};
+  ASSERT_EQ(::poll(&answer, 1, 1000), 1);
+  ASSERT_GT(::recv(client, out.data(), out.size(), 0), 0);
   std::vector<int> ours;
   for (const auto& e : std::filesystem::directory_iterator("/proc/self/fd")) {
     std::error_code ec;
     const std::string to = std::filesystem::read_symlink(e.path(), ec).string();
     if (to.starts_with("socket:") || to.starts_with("pipe:") || to == cgroup_dir_) {
-      if (const int fd = std::stoi(e.path().filename()); fd > 2) ours.push_back(fd);
+      if (const int fd = std::stoi(e.path().filename()); fd > 2 && fd != client) {
+        ours.push_back(fd);
+      }
     }
   }
   ASSERT_GE(ours.size(), 5U);
   sockets_.Write("host", std::string(100, 'h'));
-  for (const int fd : ours) {  // dup2 closes and reuses the number in one step.
-    const int file = ::open(sockets_.File("host").c_str(), O_RDWR);
-    ::dup2(file, fd);
-    ::close(file);
-  }
+  // The client stays connected. If it hung up, the server would rightly close its end and free a
+  // number in the middle of this loop, which the next open() could then get.
+  const int file = ::open(sockets_.File("host").c_str(), O_RDWR);
+  ASSERT_GE(file, 0);
+  for (const int fd : ours) ::dup2(file, fd);  // Closes and reuses the number in one step.
   // It notices at its next wakeup. Nothing is left that could wake it, except these files, which
   // are always readable.
   const int fd = test::ConnectTo(path_);
@@ -283,6 +293,8 @@ TEST_F(ServerTest, SurvivesAHostThatClosesItsDescriptors) {
   }
   EXPECT_TRUE(answered);
   server_.Stop();
+  ::close(client);
+  ::close(file);
   for (const int n : ours) {
     char text[4] = {};
     EXPECT_EQ(::pread(n, text, 3, 0), 3) << "the library closed the host's descriptor " << n;
