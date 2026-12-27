@@ -3,6 +3,7 @@
 #include <dlfcn.h>
 
 #include <cerrno>
+#include <cstdlib>
 
 // MALLCTL_ARENAS_ALL in jemalloc 5: an index that addresses every arena.
 #define ALL_ARENAS "4096"
@@ -30,6 +31,13 @@ Jemalloc Jemalloc::Find() {
 
 Jemalloc::Jemalloc(MallctlFn fn) {
   if (fn == nullptr) return;
+  // The names and meanings used here are those of jemalloc 5. Version 4 purges differently.
+  const char* version = nullptr;
+  size_t size = sizeof(version);
+  if (fn("version", &version, &size, nullptr, 0) != 0 || version == nullptr ||
+      std::atoi(version) < 5) {
+    return;
+  }
   // jemalloc's page can be larger than the kernel's, so it must be asked for.
   page_size_ = ReadSize(fn, "arenas.page");
   // Statistics can be compiled out. Without them nothing useful can be reported.

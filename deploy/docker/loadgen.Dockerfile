@@ -1,5 +1,5 @@
-ARG GO_VERSION
-FROM golang:${GO_VERSION} AS build
+ARG GO_VERSION GO_DIGEST
+FROM golang:${GO_VERSION}@${GO_DIGEST} AS build
 WORKDIR /src
 COPY loadgen .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /loadgen .

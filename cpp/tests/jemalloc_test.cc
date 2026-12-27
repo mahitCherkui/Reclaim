@@ -34,6 +34,11 @@ TEST_F(JemallocTest, PurgePassesNoValues) {
 TEST_F(JemallocTest, IsUnavailableWithoutStatsOrSymbol) {
   FakeJemalloc::stats_enabled = false;
   EXPECT_FALSE(Jemalloc(&FakeJemalloc::Mallctl).available());
+  FakeJemalloc::stats_enabled = true;
+  FakeJemalloc::version = "4.5.0-0-g0";
+  EXPECT_FALSE(Jemalloc(&FakeJemalloc::Mallctl).available());
+  FakeJemalloc::version = "5.2.1-0-g0";
+  EXPECT_TRUE(Jemalloc(&FakeJemalloc::Mallctl).available());
   const Jemalloc none(nullptr);
   EXPECT_FALSE(none.available());
   EXPECT_EQ(none.Purge(), ENOTSUP);

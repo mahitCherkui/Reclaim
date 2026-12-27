@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include "descriptor.h"
 #include "protocol.h"
 
 namespace reclaim {
@@ -15,21 +16,30 @@ uint64_t ParseKeyed(std::string_view text, std::string_view key);
 // Reads the "some" line of memory.pressure. Both are 0 if it is missing.
 void ParsePressure(std::string_view text, uint64_t* avg10_centi, uint64_t* total_us);
 
-// Reads files under one cgroup directory. A missing file yields zeros; a missing
-// memory.max yields UINT64_MAX, meaning no limit.
+// Reads files under one cgroup directory. A file that does not exist yields zeros, and without
+// memory.max there is no limit, UINT64_MAX. One that exists and cannot be read, because the host
+// has used up its descriptors, is a failure: zeros would look like a real reading. Safe to use from
+// several threads.
 class Cgroup {
  public:
-  explicit Cgroup(const char* dir);
+  explicit Cgroup(const char* dir);  // which must outlive this object
   ~Cgroup();
   Cgroup(const Cgroup&) = delete;
   Cgroup& operator=(const Cgroup&) = delete;
 
-  bool ok() const { return dir_fd_ >= 0; }
-  wire::Usage ReadUsage() const;
-  void ReadStats(wire::Stats* out) const;
+  bool ok() const { return !dir_.empty(); }
+  uint64_t ReadCurrent() const;  // memory.current alone, the cheapest reading; 0 on failure
+  uint64_t ReadInactiveFile() const;
+  bool ReadUsage(wire::Usage* out) const;
+  bool ReadStats(wire::Stats* out) const;
 
  private:
-  int dir_fd_;
+  // Runs `read` with the directory, opened again if the host has closed ours.
+  template <typename F>
+  auto WithDir(F read) const;
+
+  const char* path_;
+  Descriptor dir_;
 };
 
 }  // namespace reclaim

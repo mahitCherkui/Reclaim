@@ -1,7 +1,6 @@
 #include "service.h"
 
 #include <algorithm>
-#include <thread>
 
 namespace reclaim::agent {
 namespace {
@@ -47,6 +46,10 @@ grpc::Status AgentService::GetStats(grpc::ServerContext* context, const v1::GetS
   out->set_dirty_bytes(s.dirty);
   out->set_muzzy_bytes(s.muzzy);
   out->set_processes(combined->processes);
+  out->set_active_file_bytes(s.active_file);
+  out->set_shmem_bytes(s.shmem);
+  out->set_kernel_bytes(s.kernel);
+  out->set_swap_bytes(s.swap);
   return grpc::Status::OK;
 }
 
@@ -65,17 +68,25 @@ grpc::Status AgentService::Purge(grpc::ServerContext* context, const v1::PurgeRe
     out->set_replayed(true);
     return grpc::Status::OK;
   }
-  const auto now = steady_clock::now();
   if (last_purge_ != steady_clock::time_point{} &&
-      now - last_purge_ < options_.min_purge_interval) {
+      steady_clock::now() - last_purge_ < options_.min_purge_interval) {
     return {grpc::StatusCode::RESOURCE_EXHAUSTED, "purged too recently"};
   }
-  const auto purged = processes_.Purge();
+  size_t asked = 0;
+  const auto purged = processes_.Purge(&asked);
+  last_purge_ =
+      steady_clock::now();  // Of every attempt: a purge that failed or was slow costs as well.
+  if (!purged && asked > 0) {
+    return {grpc::StatusCode::ABORTED,
+            "the purge failed, took too long, or an earlier one is still running"};
+  }
   if (!purged) return NoProcess();
-  last_purge_ = now;
   out->set_before_bytes(purged->before);
   out->set_after_bytes(purged->after);
   out->set_duration_us(purged->duration_us);
+  out->set_cost_cpu_us(purged->cost_us);
+  out->set_service_cpu_us(purged->cpu_us);
+  out->set_service_elapsed_us(purged->elapsed_us);
   recent_.emplace_back(id, *out);
   if (recent_.size() > kRememberedPurges) recent_.pop_front();
   return grpc::Status::OK;
@@ -94,35 +105,53 @@ grpc::Status AgentService::WatchPressure(grpc::ServerContext* context,
   } slot(watches_, options_.max_watches);
   if (!slot.ok) return {grpc::StatusCode::RESOURCE_EXHAUSTED, "too many watches"};
 
-  const milliseconds interval(
-      std::clamp<uint32_t>(request->interval_ms() == 0 ? 50 : request->interval_ms(), 10, 1000));
+  const uint64_t watermark = request->watermark_bytes();
+  const uint32_t interval =
+      std::clamp<uint32_t>(request->interval_ms() == 0 ? 50 : request->interval_ms(), 10, 1000);
+  // The library's own thread looks and reports. Nearly all the cost of watching is waking threads
+  // up, so nothing here asks for a reading: that would wake both sides once more each time.
+  Watcher watcher(options_.socket_dir,
+                  {.above = watermark > 0 ? watermark : UINT64_MAX,
+                   .interval_ms = interval,
+                   .period_ms = static_cast<uint64_t>(options_.heartbeat.count()),
+                   .working_set = request->working_set() ? 1U : 0U});
+  // A cancelled watch is only noticed between readings. The operator starts a new one after every
+  // growth, and a growth follows a crossing, so only then is it worth waking up to look.
+  constexpr milliseconds kCancelCheck{250};
   bool was_above = false;
-  steady_clock::time_point last_sent{};
   while (!context->IsCancelled() && !stopping_.load()) {
-    const auto usage = processes_.Usage();
-    if (!usage) return NoProcess();
-    const bool above =
-        request->watermark_bytes() > 0 && usage->current >= request->watermark_bytes();
-    const auto now = steady_clock::now();
-    const bool crossed = above && !was_above;
-    if (crossed || now - last_sent >= options_.heartbeat) {
-      v1::PressureEvent event;
-      // A crossing is urgent, so it does not wait for heap statistics.
-      if (const auto heap = crossed ? std::nullopt : processes_.TryStats()) {
-        event.set_has_heap(true);
-        event.set_inactive_file_bytes(heap->stats.inactive_file);
-        event.set_reclaimable_bytes(heap->stats.dirty + heap->stats.muzzy);
-        event.set_allocated_bytes(heap->stats.allocated);
-      }
-      event.set_current_bytes(usage->current);
-      event.set_max_bytes(usage->max);
-      event.set_oom_kills(usage->oom_kills);
-      event.set_above_watermark(above);
-      if (!writer->Write(event)) break;
-      last_sent = now;
+    std::optional<Reading> reading;
+    if (!watcher.Next(was_above ? kCancelCheck : 2 * options_.heartbeat, &reading)) {
+      return NoProcess();
     }
+    if (!reading) continue;
+    const wire::Usage& usage = reading->usage;
+    const bool above = watermark > 0 && (request->working_set() ? wire::WorkingSet(usage)
+                                                                : usage.current) >= watermark;
+    v1::PressureEvent event;
+    // A crossing is urgent, so it comes without heap statistics.
+    std::optional<wire::Stats> heap = reading->stats;
+    if (reading->periodic && !heap) {
+      if (const auto all = processes_.TryStats()) heap = all->stats;
+    }
+    if (heap) {
+      event.set_has_heap(true);
+      event.set_reclaimable_bytes(heap->dirty + heap->muzzy);
+      event.set_allocated_bytes(heap->allocated);
+      event.set_active_bytes(heap->active);
+      event.set_active_file_bytes(heap->active_file);
+      event.set_shmem_bytes(heap->shmem);
+      event.set_kernel_bytes(heap->kernel);
+      event.set_swap_bytes(heap->swap);
+    }
+    event.set_inactive_file_bytes(usage.inactive_file);
+    event.set_current_bytes(usage.current);
+    event.set_max_bytes(usage.max);
+    event.set_oom_kills(usage.oom_kills);
+    event.set_above_watermark(above);
+    if (!writer->Write(event)) break;
+    if (was_above && !above) watcher.Rearm();
     was_above = above;
-    std::this_thread::sleep_for(interval);
   }
   return grpc::Status::OK;
 }

@@ -44,6 +44,14 @@ void AfterForkInChild() {
   StartServer(kForkBindDelayMs);
 }
 
+void BeforeFork() {
+  if (g_server != nullptr) g_server->BeforeFork();
+}
+
+void AfterForkInParent() {
+  if (g_server != nullptr) g_server->AfterFork();
+}
+
 __attribute__((constructor)) void OnLoad() {
   const char* disable = std::getenv("RECLAIM_DISABLE");
   if (disable != nullptr && std::strcmp(disable, "1") == 0) return;
@@ -57,11 +65,12 @@ __attribute__((constructor)) void OnLoad() {
   if (::access(g_socket_dir, W_OK) != 0) return;
   const reclaim::Jemalloc jemalloc = reclaim::Jemalloc::Find();
   if (!jemalloc.available()) {
-    std::fprintf(stderr, "libreclaim: no usable jemalloc in pid %d; disabled\n", ::getpid());
+    std::fprintf(stderr, "libreclaim: no usable jemalloc 5 in pid %d; disabled\n", ::getpid());
     return;
   }
   g_server = new (g_storage) reclaim::Server(g_socket_path, g_cgroup_dir, jemalloc);
-  pthread_atfork(nullptr, nullptr, AfterForkInChild);
+  // Handlers for before a fork run in reverse order, so ours runs before jemalloc takes its locks.
+  pthread_atfork(BeforeFork, AfterForkInParent, AfterForkInChild);
   StartServer(0);
 }
 

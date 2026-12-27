@@ -27,6 +27,7 @@ enum class Type : uint8_t {
   kGetUsage = 1,
   kGetStats = 2,
   kPurge = 3,
+  kWatch = 4,  // answered with kStats every period and kUsage on a crossing or during a purge
   kUsage = 0x81,
   kStats = 0x82,
   kPurged = 0x83,
@@ -35,15 +36,32 @@ enum class Type : uint8_t {
 
 // Field order is the wire order. Only append.
 struct Usage {
-  uint64_t current = 0, max = 0, oom_kills = 0;
+  uint64_t current = 0, max = 0, oom_kills = 0, inactive_file = 0;
 };
+// What is left once the kernel has dropped the page cache nobody uses.
+inline uint64_t WorkingSet(const Usage& u) {
+  return u.current > u.inactive_file ? u.current - u.inactive_file : 0;
+}
 struct Stats {
   uint64_t current = 0, max = 0, anon = 0, inactive_file = 0, oom_kills = 0;
   uint64_t psi_avg10_centi = 0, psi_total_us = 0;
   uint64_t allocated = 0, active = 0, resident = 0, dirty = 0, muzzy = 0;
+  uint64_t active_file = 0, shmem = 0, kernel = 0, swap = 0;
+};
+// Asks for statistics now and every `period_ms`, and for one more reading as soon as a check, made
+// every `interval_ms`, finds usage at `above`. After that one, only the statistics continue.
+// Another request on the same connection ends the watch.
+struct Watch {
+  uint64_t above = 0, interval_ms = 0, period_ms = 0;
+  uint64_t working_set = 0;  // not 0: compare usage without inactive_file
 };
 struct Purged {
   uint64_t before = 0, after = 0, duration_us = 0;
+  // CPU the purge costs: what it used itself, and what faulting all of it in again would use.
+  uint64_t cost_us = 0;
+  // CPU the process used since the last purge, or since this library started, and how long ago that
+  // was.
+  uint64_t cpu_us = 0, elapsed_us = 0;
 };
 struct Error {
   uint64_t code = 0;  // errno value

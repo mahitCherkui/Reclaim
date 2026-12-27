@@ -74,8 +74,13 @@ type MemoryStats struct {
 	DirtyBytes     uint64 `protobuf:"varint,11,opt,name=dirty_bytes,json=dirtyBytes,proto3" json:"dirty_bytes,omitempty"`
 	MuzzyBytes     uint64 `protobuf:"varint,12,opt,name=muzzy_bytes,json=muzzyBytes,proto3" json:"muzzy_bytes,omitempty"`
 	Processes      uint32 `protobuf:"varint,13,opt,name=processes,proto3" json:"processes,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// cgroup again. Zero from agents that do not send them.
+	ActiveFileBytes uint64 `protobuf:"varint,14,opt,name=active_file_bytes,json=activeFileBytes,proto3" json:"active_file_bytes,omitempty"`
+	ShmemBytes      uint64 `protobuf:"varint,15,opt,name=shmem_bytes,json=shmemBytes,proto3" json:"shmem_bytes,omitempty"`
+	KernelBytes     uint64 `protobuf:"varint,16,opt,name=kernel_bytes,json=kernelBytes,proto3" json:"kernel_bytes,omitempty"` // page tables, stacks, slab, socket buffers
+	SwapBytes       uint64 `protobuf:"varint,17,opt,name=swap_bytes,json=swapBytes,proto3" json:"swap_bytes,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *MemoryStats) Reset() {
@@ -199,6 +204,34 @@ func (x *MemoryStats) GetProcesses() uint32 {
 	return 0
 }
 
+func (x *MemoryStats) GetActiveFileBytes() uint64 {
+	if x != nil {
+		return x.ActiveFileBytes
+	}
+	return 0
+}
+
+func (x *MemoryStats) GetShmemBytes() uint64 {
+	if x != nil {
+		return x.ShmemBytes
+	}
+	return 0
+}
+
+func (x *MemoryStats) GetKernelBytes() uint64 {
+	if x != nil {
+		return x.KernelBytes
+	}
+	return 0
+}
+
+func (x *MemoryStats) GetSwapBytes() uint64 {
+	if x != nil {
+		return x.SwapBytes
+	}
+	return 0
+}
+
 type PurgeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // required, 1-64 characters
@@ -244,13 +277,18 @@ func (x *PurgeRequest) GetRequestId() string {
 }
 
 type PurgeResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	BeforeBytes   uint64                 `protobuf:"varint,1,opt,name=before_bytes,json=beforeBytes,proto3" json:"before_bytes,omitempty"` // container usage
-	AfterBytes    uint64                 `protobuf:"varint,2,opt,name=after_bytes,json=afterBytes,proto3" json:"after_bytes,omitempty"`
-	DurationUs    uint64                 `protobuf:"varint,3,opt,name=duration_us,json=durationUs,proto3" json:"duration_us,omitempty"`
-	Replayed      bool                   `protobuf:"varint,4,opt,name=replayed,proto3" json:"replayed,omitempty"` // true when request_id had already been served
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	BeforeBytes uint64                 `protobuf:"varint,1,opt,name=before_bytes,json=beforeBytes,proto3" json:"before_bytes,omitempty"` // container usage
+	AfterBytes  uint64                 `protobuf:"varint,2,opt,name=after_bytes,json=afterBytes,proto3" json:"after_bytes,omitempty"`
+	DurationUs  uint64                 `protobuf:"varint,3,opt,name=duration_us,json=durationUs,proto3" json:"duration_us,omitempty"`
+	Replayed    bool                   `protobuf:"varint,4,opt,name=replayed,proto3" json:"replayed,omitempty"` // true when request_id had already been served
+	// Estimated CPU cost: the purge itself, and faulting everything it freed in again.
+	CostCpuUs uint64 `protobuf:"varint,5,opt,name=cost_cpu_us,json=costCpuUs,proto3" json:"cost_cpu_us,omitempty"`
+	// CPU the service used since the last purge or since it started, and how long ago that was.
+	ServiceCpuUs     uint64 `protobuf:"varint,6,opt,name=service_cpu_us,json=serviceCpuUs,proto3" json:"service_cpu_us,omitempty"`
+	ServiceElapsedUs uint64 `protobuf:"varint,7,opt,name=service_elapsed_us,json=serviceElapsedUs,proto3" json:"service_elapsed_us,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *PurgeResult) Reset() {
@@ -311,12 +349,35 @@ func (x *PurgeResult) GetReplayed() bool {
 	return false
 }
 
+func (x *PurgeResult) GetCostCpuUs() uint64 {
+	if x != nil {
+		return x.CostCpuUs
+	}
+	return 0
+}
+
+func (x *PurgeResult) GetServiceCpuUs() uint64 {
+	if x != nil {
+		return x.ServiceCpuUs
+	}
+	return 0
+}
+
+func (x *PurgeResult) GetServiceElapsedUs() uint64 {
+	if x != nil {
+		return x.ServiceElapsedUs
+	}
+	return 0
+}
+
 type WatchRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	WatermarkBytes uint64                 `protobuf:"varint,1,opt,name=watermark_bytes,json=watermarkBytes,proto3" json:"watermark_bytes,omitempty"` // 0 sends heartbeats only
 	IntervalMs     uint32                 `protobuf:"varint,2,opt,name=interval_ms,json=intervalMs,proto3" json:"interval_ms,omitempty"`             // sampling period, clamped to 10-1000; 0 means 50
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Compares usage without inactive_file, which the kernel drops when memory is needed.
+	WorkingSet    bool `protobuf:"varint,3,opt,name=working_set,json=workingSet,proto3" json:"working_set,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WatchRequest) Reset() {
@@ -363,19 +424,31 @@ func (x *WatchRequest) GetIntervalMs() uint32 {
 	return 0
 }
 
+func (x *WatchRequest) GetWorkingSet() bool {
+	if x != nil {
+		return x.WorkingSet
+	}
+	return false
+}
+
 type PressureEvent struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	CurrentBytes   uint64                 `protobuf:"varint,1,opt,name=current_bytes,json=currentBytes,proto3" json:"current_bytes,omitempty"`
-	MaxBytes       uint64                 `protobuf:"varint,2,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
-	OomKills       uint64                 `protobuf:"varint,3,opt,name=oom_kills,json=oomKills,proto3" json:"oom_kills,omitempty"`
-	AboveWatermark bool                   `protobuf:"varint,4,opt,name=above_watermark,json=aboveWatermark,proto3" json:"above_watermark,omitempty"`
-	// Set on heartbeats only, and not while a purge is running.
-	HasHeap           bool   `protobuf:"varint,5,opt,name=has_heap,json=hasHeap,proto3" json:"has_heap,omitempty"`
-	InactiveFileBytes uint64 `protobuf:"varint,6,opt,name=inactive_file_bytes,json=inactiveFileBytes,proto3" json:"inactive_file_bytes,omitempty"`
-	ReclaimableBytes  uint64 `protobuf:"varint,7,opt,name=reclaimable_bytes,json=reclaimableBytes,proto3" json:"reclaimable_bytes,omitempty"`
-	AllocatedBytes    uint64 `protobuf:"varint,8,opt,name=allocated_bytes,json=allocatedBytes,proto3" json:"allocated_bytes,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	CurrentBytes      uint64                 `protobuf:"varint,1,opt,name=current_bytes,json=currentBytes,proto3" json:"current_bytes,omitempty"`
+	MaxBytes          uint64                 `protobuf:"varint,2,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
+	OomKills          uint64                 `protobuf:"varint,3,opt,name=oom_kills,json=oomKills,proto3" json:"oom_kills,omitempty"`
+	AboveWatermark    bool                   `protobuf:"varint,4,opt,name=above_watermark,json=aboveWatermark,proto3" json:"above_watermark,omitempty"`
+	InactiveFileBytes uint64                 `protobuf:"varint,6,opt,name=inactive_file_bytes,json=inactiveFileBytes,proto3" json:"inactive_file_bytes,omitempty"`
+	// The rest is set on heartbeats only, and not while a purge is running.
+	HasHeap          bool   `protobuf:"varint,5,opt,name=has_heap,json=hasHeap,proto3" json:"has_heap,omitempty"`
+	ReclaimableBytes uint64 `protobuf:"varint,7,opt,name=reclaimable_bytes,json=reclaimableBytes,proto3" json:"reclaimable_bytes,omitempty"`
+	AllocatedBytes   uint64 `protobuf:"varint,8,opt,name=allocated_bytes,json=allocatedBytes,proto3" json:"allocated_bytes,omitempty"`
+	ActiveBytes      uint64 `protobuf:"varint,9,opt,name=active_bytes,json=activeBytes,proto3" json:"active_bytes,omitempty"`
+	ActiveFileBytes  uint64 `protobuf:"varint,10,opt,name=active_file_bytes,json=activeFileBytes,proto3" json:"active_file_bytes,omitempty"`
+	ShmemBytes       uint64 `protobuf:"varint,11,opt,name=shmem_bytes,json=shmemBytes,proto3" json:"shmem_bytes,omitempty"`
+	KernelBytes      uint64 `protobuf:"varint,12,opt,name=kernel_bytes,json=kernelBytes,proto3" json:"kernel_bytes,omitempty"`
+	SwapBytes        uint64 `protobuf:"varint,13,opt,name=swap_bytes,json=swapBytes,proto3" json:"swap_bytes,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *PressureEvent) Reset() {
@@ -436,18 +509,18 @@ func (x *PressureEvent) GetAboveWatermark() bool {
 	return false
 }
 
-func (x *PressureEvent) GetHasHeap() bool {
-	if x != nil {
-		return x.HasHeap
-	}
-	return false
-}
-
 func (x *PressureEvent) GetInactiveFileBytes() uint64 {
 	if x != nil {
 		return x.InactiveFileBytes
 	}
 	return 0
+}
+
+func (x *PressureEvent) GetHasHeap() bool {
+	if x != nil {
+		return x.HasHeap
+	}
+	return false
 }
 
 func (x *PressureEvent) GetReclaimableBytes() uint64 {
@@ -464,13 +537,48 @@ func (x *PressureEvent) GetAllocatedBytes() uint64 {
 	return 0
 }
 
+func (x *PressureEvent) GetActiveBytes() uint64 {
+	if x != nil {
+		return x.ActiveBytes
+	}
+	return 0
+}
+
+func (x *PressureEvent) GetActiveFileBytes() uint64 {
+	if x != nil {
+		return x.ActiveFileBytes
+	}
+	return 0
+}
+
+func (x *PressureEvent) GetShmemBytes() uint64 {
+	if x != nil {
+		return x.ShmemBytes
+	}
+	return 0
+}
+
+func (x *PressureEvent) GetKernelBytes() uint64 {
+	if x != nil {
+		return x.KernelBytes
+	}
+	return 0
+}
+
+func (x *PressureEvent) GetSwapBytes() uint64 {
+	if x != nil {
+		return x.SwapBytes
+	}
+	return 0
+}
+
 var File_reclaim_v1_agent_proto protoreflect.FileDescriptor
 
 const file_reclaim_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"\x16reclaim/v1/agent.proto\x12\n" +
 	"reclaim.v1\"\x11\n" +
-	"\x0fGetStatsRequest\"\xea\x03\n" +
+	"\x0fGetStatsRequest\"\xf9\x04\n" +
 	"\vMemoryStats\x12#\n" +
 	"\rcurrent_bytes\x18\x01 \x01(\x04R\fcurrentBytes\x12\x1b\n" +
 	"\tmax_bytes\x18\x02 \x01(\x04R\bmaxBytes\x12\x1d\n" +
@@ -488,30 +596,49 @@ const file_reclaim_v1_agent_proto_rawDesc = "" +
 	"dirtyBytes\x12\x1f\n" +
 	"\vmuzzy_bytes\x18\f \x01(\x04R\n" +
 	"muzzyBytes\x12\x1c\n" +
-	"\tprocesses\x18\r \x01(\rR\tprocesses\"-\n" +
+	"\tprocesses\x18\r \x01(\rR\tprocesses\x12*\n" +
+	"\x11active_file_bytes\x18\x0e \x01(\x04R\x0factiveFileBytes\x12\x1f\n" +
+	"\vshmem_bytes\x18\x0f \x01(\x04R\n" +
+	"shmemBytes\x12!\n" +
+	"\fkernel_bytes\x18\x10 \x01(\x04R\vkernelBytes\x12\x1d\n" +
+	"\n" +
+	"swap_bytes\x18\x11 \x01(\x04R\tswapBytes\"-\n" +
 	"\fPurgeRequest\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x01 \x01(\tR\trequestId\"\x8e\x01\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\"\x82\x02\n" +
 	"\vPurgeResult\x12!\n" +
 	"\fbefore_bytes\x18\x01 \x01(\x04R\vbeforeBytes\x12\x1f\n" +
 	"\vafter_bytes\x18\x02 \x01(\x04R\n" +
 	"afterBytes\x12\x1f\n" +
 	"\vduration_us\x18\x03 \x01(\x04R\n" +
 	"durationUs\x12\x1a\n" +
-	"\breplayed\x18\x04 \x01(\bR\breplayed\"X\n" +
+	"\breplayed\x18\x04 \x01(\bR\breplayed\x12\x1e\n" +
+	"\vcost_cpu_us\x18\x05 \x01(\x04R\tcostCpuUs\x12$\n" +
+	"\x0eservice_cpu_us\x18\x06 \x01(\x04R\fserviceCpuUs\x12,\n" +
+	"\x12service_elapsed_us\x18\a \x01(\x04R\x10serviceElapsedUs\"y\n" +
 	"\fWatchRequest\x12'\n" +
 	"\x0fwatermark_bytes\x18\x01 \x01(\x04R\x0ewatermarkBytes\x12\x1f\n" +
 	"\vinterval_ms\x18\x02 \x01(\rR\n" +
-	"intervalMs\"\xb8\x02\n" +
+	"intervalMs\x12\x1f\n" +
+	"\vworking_set\x18\x03 \x01(\bR\n" +
+	"workingSet\"\xea\x03\n" +
 	"\rPressureEvent\x12#\n" +
 	"\rcurrent_bytes\x18\x01 \x01(\x04R\fcurrentBytes\x12\x1b\n" +
 	"\tmax_bytes\x18\x02 \x01(\x04R\bmaxBytes\x12\x1b\n" +
 	"\toom_kills\x18\x03 \x01(\x04R\boomKills\x12'\n" +
-	"\x0fabove_watermark\x18\x04 \x01(\bR\x0eaboveWatermark\x12\x19\n" +
-	"\bhas_heap\x18\x05 \x01(\bR\ahasHeap\x12.\n" +
-	"\x13inactive_file_bytes\x18\x06 \x01(\x04R\x11inactiveFileBytes\x12+\n" +
+	"\x0fabove_watermark\x18\x04 \x01(\bR\x0eaboveWatermark\x12.\n" +
+	"\x13inactive_file_bytes\x18\x06 \x01(\x04R\x11inactiveFileBytes\x12\x19\n" +
+	"\bhas_heap\x18\x05 \x01(\bR\ahasHeap\x12+\n" +
 	"\x11reclaimable_bytes\x18\a \x01(\x04R\x10reclaimableBytes\x12'\n" +
-	"\x0fallocated_bytes\x18\b \x01(\x04R\x0eallocatedBytes2\xd4\x01\n" +
+	"\x0fallocated_bytes\x18\b \x01(\x04R\x0eallocatedBytes\x12!\n" +
+	"\factive_bytes\x18\t \x01(\x04R\vactiveBytes\x12*\n" +
+	"\x11active_file_bytes\x18\n" +
+	" \x01(\x04R\x0factiveFileBytes\x12\x1f\n" +
+	"\vshmem_bytes\x18\v \x01(\x04R\n" +
+	"shmemBytes\x12!\n" +
+	"\fkernel_bytes\x18\f \x01(\x04R\vkernelBytes\x12\x1d\n" +
+	"\n" +
+	"swap_bytes\x18\r \x01(\x04R\tswapBytes2\xd4\x01\n" +
 	"\fReclaimAgent\x12@\n" +
 	"\bGetStats\x12\x1b.reclaim.v1.GetStatsRequest\x1a\x17.reclaim.v1.MemoryStats\x12:\n" +
 	"\x05Purge\x12\x18.reclaim.v1.PurgeRequest\x1a\x17.reclaim.v1.PurgeResult\x12F\n" +

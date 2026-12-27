@@ -33,6 +33,11 @@ message MemoryStats {
   uint64 dirty_bytes = 11;
   uint64 muzzy_bytes = 12;
   uint32 processes = 13;
+  // cgroup again. Zero from agents that do not send them.
+  uint64 active_file_bytes = 14;
+  uint64 shmem_bytes = 15;
+  uint64 kernel_bytes = 16;  // page tables, stacks, slab, socket buffers
+  uint64 swap_bytes = 17;
 }
 
 message PurgeRequest {
@@ -44,11 +49,18 @@ message PurgeResult {
   uint64 after_bytes = 2;
   uint64 duration_us = 3;
   bool replayed = 4;  // true when request_id had already been served
+  // Estimated CPU cost: the purge itself, and faulting everything it freed in again.
+  uint64 cost_cpu_us = 5;
+  // CPU the service used since the last purge or since it started, and how long ago that was.
+  uint64 service_cpu_us = 6;
+  uint64 service_elapsed_us = 7;
 }
 
 message WatchRequest {
   uint64 watermark_bytes = 1;  // 0 sends heartbeats only
   uint32 interval_ms = 2;      // sampling period, clamped to 10-1000; 0 means 50
+  // Compares usage without inactive_file, which the kernel drops when memory is needed.
+  bool working_set = 3;
 }
 
 message PressureEvent {
@@ -56,9 +68,14 @@ message PressureEvent {
   uint64 max_bytes = 2;
   uint64 oom_kills = 3;
   bool above_watermark = 4;
-  // Set on heartbeats only, and not while a purge is running.
-  bool has_heap = 5;
   uint64 inactive_file_bytes = 6;
+  // The rest is set on heartbeats only, and not while a purge is running.
+  bool has_heap = 5;
   uint64 reclaimable_bytes = 7;
   uint64 allocated_bytes = 8;
+  uint64 active_bytes = 9;
+  uint64 active_file_bytes = 10;
+  uint64 shmem_bytes = 11;
+  uint64 kernel_bytes = 12;
+  uint64 swap_bytes = 13;
 }

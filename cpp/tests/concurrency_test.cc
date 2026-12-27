@@ -27,9 +27,8 @@ TEST(Concurrency, StatsPurgeAndUsageWhileAProcessRestarts) {
                         .min_purge_interval = 0ms,
                         .heartbeat = 100ms,
                         .max_watches = 4});
-  ProcessSet watcher(sockets.str());
   std::atomic<bool> stop{false};
-  std::atomic<int> stats_ok{0}, purges_ok{0}, usage_ok{0};
+  std::atomic<int> stats_ok{0}, purges_ok{0}, readings{0};
   std::vector<std::thread> threads;
   for (int t = 0; t < 3; ++t) {
     threads.emplace_back([&] {
@@ -45,7 +44,12 @@ TEST(Concurrency, StatsPurgeAndUsageWhileAProcessRestarts) {
       }
     });
     threads.emplace_back([&] {
-      while (!stop) usage_ok += watcher.Usage().has_value();
+      while (!stop) {
+        Watcher watcher(sockets.str(), {.above = UINT64_MAX, .interval_ms = 10, .period_ms = 100});
+        std::optional<Reading> reading;
+        for (int i = 0; i < 3 && watcher.Next(150ms, &reading); ++i)
+          readings += reading.has_value();
+      }
     });
   }
   for (int i = 0; i < 20; ++i) {
@@ -57,7 +61,7 @@ TEST(Concurrency, StatsPurgeAndUsageWhileAProcessRestarts) {
   for (auto& t : threads) t.join();
   EXPECT_GT(stats_ok, 0);
   EXPECT_GT(purges_ok, 0);
-  EXPECT_GT(usage_ok, 0);
+  EXPECT_GT(readings, 0);
 }
 
 }  // namespace

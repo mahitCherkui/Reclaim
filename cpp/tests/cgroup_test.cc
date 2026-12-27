@@ -1,6 +1,7 @@
 #include "cgroup.h"
 
 #include <gtest/gtest.h>
+#include <sys/resource.h>
 
 #include "test_util.h"
 
@@ -38,7 +39,8 @@ TEST(CgroupParse, Pressure) {
 TEST(Cgroup, ReadsAFakeDirectory) {
   test::TempDir dir;
   test::WriteFakeCgroup(dir);
-  const Cgroup cg(dir.str().c_str());
+  const std::string path = dir.str();
+  const Cgroup cg(path.c_str());
   wire::Stats s;
   cg.ReadStats(&s);
   EXPECT_EQ(s.current, 1000000U);
@@ -53,13 +55,34 @@ TEST(Cgroup, ReadsAFakeDirectory) {
 TEST(Cgroup, MissingFilesAreNotFatal) {
   test::TempDir dir;
   dir.Write("memory.current", "7");
-  const wire::Usage u = Cgroup(dir.str().c_str()).ReadUsage();
+  wire::Usage u;
+  EXPECT_TRUE(Cgroup(dir.str().c_str()).ReadUsage(&u));
   EXPECT_EQ(u.current, 7U);
   EXPECT_EQ(u.max, UINT64_MAX);
   EXPECT_EQ(u.oom_kills, 0U);
   const Cgroup missing("/does/not/exist");
   EXPECT_FALSE(missing.ok());
-  EXPECT_EQ(missing.ReadUsage().current, 0U);
+  EXPECT_FALSE(missing.ReadUsage(&u));
+}
+
+// Zeros would look like a reading: every OOM kill so far would count as new afterwards.
+TEST(Cgroup, FilesThatCannotBeReadAreAFailure) {
+  test::TempDir dir;
+  test::WriteFakeCgroup(dir);
+  const Cgroup c(dir.str().c_str());
+  rlimit old{};
+  ::getrlimit(RLIMIT_NOFILE, &old);
+  const rlimit none{0, old.rlim_max};
+  ::setrlimit(RLIMIT_NOFILE, &none);
+  wire::Usage u;
+  wire::Stats s;
+  const bool usage = c.ReadUsage(&u), stats = c.ReadStats(&s);
+  const uint64_t current = c.ReadCurrent();
+  ::setrlimit(RLIMIT_NOFILE, &old);
+  EXPECT_FALSE(usage);
+  EXPECT_FALSE(stats);
+  EXPECT_EQ(current, 0U);
+  EXPECT_TRUE(c.ReadStats(&s));
 }
 
 }  // namespace

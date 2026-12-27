@@ -13,9 +13,13 @@ namespace {
 // only matters if a key we need moves past this size.
 using FileBuffer = std::array<char, 8192>;
 
-std::string_view ReadFile(int dir_fd, const char* name, FileBuffer& buf) {
+// Clears *ok if the file exists and cannot be read.
+std::string_view ReadFile(int dir_fd, const char* name, FileBuffer& buf, bool* ok) {
   const int fd = ::openat(dir_fd, name, O_RDONLY | O_CLOEXEC);
-  if (fd < 0) return {};
+  if (fd < 0) {
+    if (errno != ENOENT) *ok = false;
+    return {};
+  }
   size_t used = 0;
   while (used < buf.size()) {
     const ssize_t n = ::read(fd, buf.data() + used, buf.size() - used);
@@ -27,8 +31,8 @@ std::string_view ReadFile(int dir_fd, const char* name, FileBuffer& buf) {
   return {buf.data(), used};
 }
 
-uint64_t ReadLimit(int dir_fd, FileBuffer& buf) {
-  const std::string_view text = ReadFile(dir_fd, "memory.max", buf);
+uint64_t ReadLimit(int dir_fd, FileBuffer& buf, bool* ok) {
+  const std::string_view text = ReadFile(dir_fd, "memory.max", buf, ok);
   return text.empty() ? UINT64_MAX : ParseValue(text);
 }
 
@@ -78,32 +82,70 @@ void ParsePressure(std::string_view text, uint64_t* avg10_centi, uint64_t* total
   }
 }
 
-Cgroup::Cgroup(const char* dir) : dir_fd_(::open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC)) {}
+Cgroup::Cgroup(const char* dir)
+    : path_(dir), dir_(::open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC)) {}
 
-Cgroup::~Cgroup() {
-  if (dir_fd_ >= 0) ::close(dir_fd_);
+Cgroup::~Cgroup() { dir_.Close(); }
+
+template <typename F>
+auto Cgroup::WithDir(F read) const {
+  if (const int fd = dir_.get(); fd >= 0) return read(fd);
+  // Not kept: the host would close it again, and this object is shared between threads.
+  const int fd = ::open(path_, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  auto result = read(fd);
+  if (fd >= 0) ::close(fd);
+  return result;
 }
 
-wire::Usage Cgroup::ReadUsage() const {
-  FileBuffer buf;
-  wire::Usage u;
-  u.current = ParseValue(ReadFile(dir_fd_, "memory.current", buf));
-  u.max = ReadLimit(dir_fd_, buf);
-  u.oom_kills = ParseKeyed(ReadFile(dir_fd_, "memory.events", buf), "oom_kill");
-  return u;
+uint64_t Cgroup::ReadCurrent() const {
+  return WithDir([](int dir) {
+    FileBuffer buf;
+    bool ok = true;
+    return ParseValue(ReadFile(dir, "memory.current", buf, &ok));
+  });
 }
 
-void Cgroup::ReadStats(wire::Stats* out) const {
-  const wire::Usage u = ReadUsage();
-  out->current = u.current;
-  out->max = u.max;
-  out->oom_kills = u.oom_kills;
-  FileBuffer buf;
-  const std::string_view stat = ReadFile(dir_fd_, "memory.stat", buf);
-  out->anon = ParseKeyed(stat, "anon");
-  out->inactive_file = ParseKeyed(stat, "inactive_file");
-  ParsePressure(ReadFile(dir_fd_, "memory.pressure", buf), &out->psi_avg10_centi,
-                &out->psi_total_us);
+uint64_t Cgroup::ReadInactiveFile() const {
+  return WithDir([](int dir) {
+    FileBuffer buf;
+    bool ok = true;
+    return ParseKeyed(ReadFile(dir, "memory.stat", buf, &ok), "inactive_file");
+  });
+}
+
+bool Cgroup::ReadUsage(wire::Usage* out) const {
+  return WithDir([out](int dir) {
+    FileBuffer buf;
+    bool ok = true;
+    out->current = ParseValue(ReadFile(dir, "memory.current", buf, &ok));
+    out->max = ReadLimit(dir, buf, &ok);
+    out->oom_kills = ParseKeyed(ReadFile(dir, "memory.events", buf, &ok), "oom_kill");
+    out->inactive_file = ParseKeyed(ReadFile(dir, "memory.stat", buf, &ok), "inactive_file");
+    return ok;
+  });
+}
+
+bool Cgroup::ReadStats(wire::Stats* out) const {
+  return WithDir([out](int dir) {
+    FileBuffer buf;
+    bool ok = true;
+    wire::Stats& s = *out;
+    s.current = ParseValue(ReadFile(dir, "memory.current", buf, &ok));
+    s.max = ReadLimit(dir, buf, &ok);
+    s.oom_kills = ParseKeyed(ReadFile(dir, "memory.events", buf, &ok), "oom_kill");
+    bool optional = true;  // Pressure and swap accounting can be switched off.
+    s.swap = ParseValue(ReadFile(dir, "memory.swap.current", buf, &optional));
+    const std::string_view stat = ReadFile(dir, "memory.stat", buf, &ok);
+    s.anon = ParseKeyed(stat, "anon");
+    s.inactive_file = ParseKeyed(stat, "inactive_file");
+    s.active_file = ParseKeyed(stat, "active_file");
+    s.shmem = ParseKeyed(stat, "shmem");
+    // Buffers of sockets are counted apart from other kernel memory.
+    s.kernel = ParseKeyed(stat, "kernel") + ParseKeyed(stat, "sock");
+    ParsePressure(ReadFile(dir, "memory.pressure", buf, &optional), &s.psi_avg10_centi,
+                  &s.psi_total_us);
+    return ok;
+  });
 }
 
 }  // namespace reclaim

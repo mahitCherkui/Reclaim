@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -26,14 +27,31 @@ class LibConnection {
   // Returns nullopt on timeout, error reply or malformed data.
   template <typename T>
   std::optional<T> Call(wire::Type request, wire::Type expect, std::chrono::milliseconds timeout) {
-    const auto payload = Exchange(request, expect, timeout);
-    if (!payload) return std::nullopt;
-    return wire::Decode<T>(*payload);
+    wire::Buffer out;
+    return Parse<T>(Exchange({out.data(), wire::Encode(out, request)}, expect, timeout));
   }
+
+  // The parts of Call, for a watch: one request, many answers.
+  struct Message {
+    wire::Type type{};
+    std::vector<uint8_t> payload;
+  };
+  bool Send(std::span<const uint8_t> request);
+  bool Readable(std::chrono::milliseconds timeout) const;  // also true if the peer hung up
+  // Closes the connection on failure.
+  std::optional<Message> Receive(std::chrono::milliseconds timeout);
+  const std::string& path() const { return path_; }
+  // Whether the latest request was delivered, so that somebody is there.
+  bool reached() const { return reached_; }
 
  private:
   using Clock = std::chrono::steady_clock;
-  std::optional<std::vector<uint8_t>> Exchange(wire::Type request, wire::Type expect,
+  template <typename T>
+  static std::optional<T> Parse(const std::optional<std::vector<uint8_t>>& payload) {
+    if (!payload) return std::nullopt;
+    return wire::Decode<T>(*payload);
+  }
+  std::optional<std::vector<uint8_t>> Exchange(std::span<const uint8_t> request, wire::Type expect,
                                                std::chrono::milliseconds timeout);
   bool Connect();
   bool ReadExact(uint8_t* out, size_t n, Clock::time_point deadline);
@@ -41,6 +59,38 @@ class LibConnection {
 
   std::string path_;
   int fd_ = -1;
+  bool reached_ = false;
+};
+
+// What a watched process pushed.
+struct Reading {
+  wire::Usage usage;
+  bool periodic = false;             // false for a crossing
+  std::optional<wire::Stats> stats;  // with periodic readings, if there is only one process
+};
+
+// Follows the usage of the container through one of its processes: all see the same cgroup. Every
+// watch has its own connection, so other requests cannot hold it up. Not thread safe.
+class Watcher {
+ public:
+  Watcher(std::string dir, const wire::Watch& watch) : dir_(std::move(dir)), watch_(watch) {}
+
+  // Waits for the next reading; *out stays empty if none came in time. Moves on to another
+  // process if this one is gone or silent. Returns false if none answers.
+  bool Next(std::chrono::milliseconds timeout, std::optional<Reading>* out);
+  // Looks for a crossing again after one was reported.
+  void Rearm();
+
+ private:
+  using Clock = std::chrono::steady_clock;
+  bool Connect(std::optional<Reading>* out);
+  std::optional<Reading> Read();
+  bool Subscribe();
+
+  std::string dir_;
+  wire::Watch watch_;
+  std::unique_ptr<LibConnection> conn_;
+  Clock::time_point overdue_{};  // when silence means trouble
 };
 
 struct CombinedStats {
@@ -48,30 +98,26 @@ struct CombinedStats {
   uint32_t processes = 0;
 };
 
-// Thread safe. A purge does not block usage reads: they use separate connections.
+// Thread safe.
 class ProcessSet {
  public:
   explicit ProcessSet(std::string dir) : dir_(std::move(dir)) {}
 
-  std::optional<wire::Usage> Usage();
   std::optional<CombinedStats> Stats();
   // Like Stats, but returns nullopt at once if a purge or another reading is running.
   std::optional<CombinedStats> TryStats();
-  // Purges every process. nullopt if none could be purged.
-  std::optional<wire::Purged> Purge();
+  // Purges every process, as far as time allows. nullopt if none could be purged. *asked is how
+  // many could be asked.
+  std::optional<wire::Purged> Purge(size_t* asked);
 
  private:
-  struct Pool {
-    std::mutex mu;
-    std::map<std::string, std::unique_ptr<LibConnection>> connections;
-  };
   // Adds connections for new sockets and drops those whose socket is gone.
-  void Refresh(Pool& pool) const;
+  void Refresh();
   std::optional<CombinedStats> StatsLocked();
 
   std::string dir_;
-  Pool fast_;  // usage
-  Pool slow_;  // stats and purge
+  std::mutex mu_;
+  std::map<std::string, std::unique_ptr<LibConnection>> connections_;
 };
 
 }  // namespace reclaim::agent
