@@ -1,0 +1,529 @@
+{
+ "what": "bench/reliability.py --seconds 300, six times in this order",
+ "runs": [
+  {
+   "environment": {
+    "date": "2026-12-25T10:15:12-0600",
+    "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+    "git_dirty": true,
+    "host": "Darwin arm64",
+    "vm_kernel": "6.8.0-117-generic",
+    "vm_cpus": 10,
+    "vm_memory_bytes": 14622380032,
+    "cgroup_version": "2",
+    "docker": "29.5.2",
+    "versions": {
+     "KIND_NODE_IMAGE": "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
+     "JEMALLOC_VERSION": "5.3.1",
+     "JEMALLOC_SHA256": "3826bc80232f22ed5c4662f3034f799ca316e819103bdc7bb99018a421706f92",
+     "GO_VERSION": "1.27.5",
+     "GO_DIGEST": "sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a",
+     "CLUSTER_NAME": "reclaim"
+    },
+    "host_cpu": "Apple M5 Pro"
+   },
+   "parameters": {
+    "seconds": 300,
+    "every_s": 18
+   },
+   "groups": {
+    "fixed": {
+     "pods": 24,
+     "resizes": {
+      "grow:applied": 381.0,
+      "shrink:UsageAboveTarget": 4.0,
+      "shrink:applied": 390.0
+     },
+     "purged_gib": 72.09626388549805,
+     "requests": 36408,
+     "failed_requests": 0,
+     "restarts": 0,
+     "oom_kills": 0,
+     "pods_replaced": 0,
+     "reserved_avg": 185.04119963166409,
+     "shrink_s": {
+      "0.5": 0.20537313432835821,
+      "0.99": 0.6155294117647061
+     },
+     "purge_s": {
+      "0.5": 0.02621621621621622,
+      "0.99": 0.09680000000000019
+     },
+     "grow_patch_s": {
+      "0.5": 0.08545454545454545,
+      "0.99": 0.6076342857142856
+     }
+    },
+    "follow": {
+     "pods": 4,
+     "resizes": {
+      "grow:applied": 101.0,
+      "shrink:applied": 16.0
+     },
+     "purged_gib": 12.327945709228516,
+     "requests": 6054,
+     "failed_requests": 14,
+     "restarts": 2,
+     "oom_kills": 2,
+     "pods_replaced": 0,
+     "reserved_avg": 309.71289256728585,
+     "shrink_s": {
+      "0.5": 0.05,
+      "0.99": 19.660800000000002
+     },
+     "purge_s": {
+      "0.5": 0.009999999999999998,
+      "0.99": 0.20799999999999955
+     },
+     "grow_patch_s": {
+      "0.5": 0.009166666666666667,
+      "0.99": 0.03986666666666666
+     }
+    }
+   },
+   "operator": {
+    "cpu_cores": 0.05019354838709677,
+    "memory_mib": 64.21484375
+   },
+   "build": "c443062f, before the fixes",
+   "operator_restarted_before": true
+  },
+  {
+   "environment": {
+    "date": "2026-12-25T10:20:39-0600",
+    "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+    "git_dirty": true,
+    "host": "Darwin arm64",
+    "vm_kernel": "6.8.0-117-generic",
+    "vm_cpus": 10,
+    "vm_memory_bytes": 14622380032,
+    "cgroup_version": "2",
+    "docker": "29.5.2",
+    "versions": {
+     "KIND_NODE_IMAGE": "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
+     "JEMALLOC_VERSION": "5.3.1",
+     "JEMALLOC_SHA256": "3826bc80232f22ed5c4662f3034f799ca316e819103bdc7bb99018a421706f92",
+     "GO_VERSION": "1.27.5",
+     "GO_DIGEST": "sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a",
+     "CLUSTER_NAME": "reclaim"
+    },
+    "host_cpu": "Apple M5 Pro"
+   },
+   "parameters": {
+    "seconds": 300,
+    "every_s": 18
+   },
+   "groups": {
+    "fixed": {
+     "pods": 24,
+     "resizes": {
+      "grow:applied": 383.0,
+      "shrink:UsageAboveTarget": 10.0,
+      "shrink:applied": 386.0
+     },
+     "purged_gib": 70.4975357055664,
+     "requests": 36408,
+     "failed_requests": 0,
+     "restarts": 0,
+     "oom_kills": 0,
+     "pods_replaced": 0,
+     "reserved_avg": 182.1972952356736,
+     "shrink_s": {
+      "0.5": 0.12765957446808512,
+      "0.99": 0.9270857142857131
+     },
+     "purge_s": {
+      "0.5": 0.017325581395348837,
+      "0.99": 0.07942089552238804
+     },
+     "grow_patch_s": {
+      "0.5": 0.05244897959183674,
+      "0.99": 0.45
+     }
+    },
+    "follow": {
+     "pods": 4,
+     "resizes": {
+      "grow:applied": 96.0,
+      "shrink:applied": 23.0
+     },
+     "purged_gib": 12.165332794189453,
+     "requests": 6068,
+     "failed_requests": 0,
+     "restarts": 0,
+     "oom_kills": 0,
+     "pods_replaced": 0,
+     "reserved_avg": 290.69061699669066,
+     "shrink_s": {
+      "0.5": 0.034375,
+      "0.99": 18.124799999999997
+     },
+     "purge_s": {
+      "0.5": 0.008597560975609757,
+      "0.99": 0.03808571428571428
+     },
+     "grow_patch_s": {
+      "0.5": 0.008173076923076924,
+      "0.99": 0.035839999999999976
+     }
+    }
+   },
+   "operator": {
+    "cpu_cores": 0.048999999999999995,
+    "memory_mib": 64.76171875
+   },
+   "build": "with the fixes",
+   "operator_restarted_before": true
+  },
+  {
+   "environment": {
+    "date": "2026-12-25T10:26:07-0600",
+    "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+    "git_dirty": true,
+    "host": "Darwin arm64",
+    "vm_kernel": "6.8.0-117-generic",
+    "vm_cpus": 10,
+    "vm_memory_bytes": 14622380032,
+    "cgroup_version": "2",
+    "docker": "29.5.2",
+    "versions": {
+     "KIND_NODE_IMAGE": "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
+     "JEMALLOC_VERSION": "5.3.1",
+     "JEMALLOC_SHA256": "3826bc80232f22ed5c4662f3034f799ca316e819103bdc7bb99018a421706f92",
+     "GO_VERSION": "1.27.5",
+     "GO_DIGEST": "sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a",
+     "CLUSTER_NAME": "reclaim"
+    },
+    "host_cpu": "Apple M5 Pro"
+   },
+   "parameters": {
+    "seconds": 300,
+    "every_s": 18
+   },
+   "groups": {
+    "fixed": {
+     "pods": 24,
+     "resizes": {
+      "grow:applied": 376.0,
+      "shrink:UsageAboveTarget": 2.0,
+      "shrink:applied": 385.0
+     },
+     "purged_gib": 71.22431182861328,
+     "requests": 36408,
+     "failed_requests": 0,
+     "restarts": 0,
+     "oom_kills": 0,
+     "pods_replaced": 0,
+     "reserved_avg": 191.81970429803857,
+     "shrink_s": {
+      "0.5": 0.11495495495495495,
+      "0.99": 1.5743999999999942
+     },
+     "purge_s": {
+      "0.5": 0.014972972972972974,
+      "0.99": 0.20319999999999938
+     },
+     "grow_patch_s": {
+      "0.5": 0.027473684210526317,
+      "0.99": 0.7488000000000029
+     }
+    },
+    "follow": {
+     "pods": 4,
+     "resizes": {
+      "grow:ResizeError": 1.0,
+      "grow:applied": 88.0,
+      "shrink:applied": 22.0
+     },
+     "purged_gib": 11.404548645019531,
+     "requests": 5990,
+     "failed_requests": 78,
+     "restarts": 8,
+     "oom_kills": 8,
+     "pods_replaced": 0,
+     "reserved_avg": 286.6837080628138,
+     "shrink_s": {
+      "0.5": 0.04888888888888889,
+      "0.99": 19.72906666666667
+     },
+     "purge_s": {
+      "0.5": 0.011944444444444445,
+      "0.99": 0.037666666666666654
+     },
+     "grow_patch_s": {
+      "0.5": 0.02,
+      "0.99": 1.0709333333333326
+     }
+    }
+   },
+   "operator": {
+    "cpu_cores": 0.05787096774193549,
+    "memory_mib": 66.76171875
+   },
+   "build": "with the fixes",
+   "operator_restarted_before": false
+  },
+  {
+   "environment": {
+    "date": "2026-12-25T10:31:39-0600",
+    "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+    "git_dirty": true,
+    "host": "Darwin arm64",
+    "vm_kernel": "6.8.0-117-generic",
+    "vm_cpus": 10,
+    "vm_memory_bytes": 14622380032,
+    "cgroup_version": "2",
+    "docker": "29.5.2",
+    "versions": {
+     "KIND_NODE_IMAGE": "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
+     "JEMALLOC_VERSION": "5.3.1",
+     "JEMALLOC_SHA256": "3826bc80232f22ed5c4662f3034f799ca316e819103bdc7bb99018a421706f92",
+     "GO_VERSION": "1.27.5",
+     "GO_DIGEST": "sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a",
+     "CLUSTER_NAME": "reclaim"
+    },
+    "host_cpu": "Apple M5 Pro"
+   },
+   "parameters": {
+    "seconds": 300,
+    "every_s": 18
+   },
+   "groups": {
+    "fixed": {
+     "pods": 24,
+     "resizes": {
+      "grow:applied": 352.0,
+      "shrink:applied": 348.0
+     },
+     "purged_gib": 62.411190032958984,
+     "requests": 36408,
+     "failed_requests": 0,
+     "restarts": 0,
+     "oom_kills": 0,
+     "pods_replaced": 0,
+     "reserved_avg": 222.55528561838702,
+     "shrink_s": {
+      "0.5": 0.1383177570093458,
+      "0.99": 0.6134857142857142
+     },
+     "purge_s": {
+      "0.5": 0.018188405797101452,
+      "0.99": 0.07443199999999997
+     },
+     "grow_patch_s": {
+      "0.5": 0.14157303370786517,
+      "0.99": 1.205211428571428
+     }
+    },
+    "follow": {
+     "pods": 4,
+     "resizes": {
+      "grow:applied": 85.0,
+      "shrink:UsageAboveTarget": 2.0,
+      "shrink:applied": 20.0
+     },
+     "purged_gib": 11.172538757324219,
+     "requests": 5965,
+     "failed_requests": 103,
+     "restarts": 10,
+     "oom_kills": 10,
+     "pods_replaced": 0,
+     "reserved_avg": 297.9091537800384,
+     "shrink_s": {
+      "0.5": 0.038181818181818185,
+      "0.99": 19.797333333333334
+     },
+     "purge_s": {
+      "0.5": 0.007837837837837838,
+      "0.99": 0.025600000000000022
+     },
+     "grow_patch_s": {
+      "0.5": 0.018529411764705885,
+      "0.99": 1.1722666666666661
+     }
+    }
+   },
+   "operator": {
+    "cpu_cores": 0.04290322580645161,
+    "memory_mib": 62.99609375
+   },
+   "build": "c443062f, before the fixes",
+   "operator_restarted_before": true
+  },
+  {
+   "environment": {
+    "date": "2026-12-25T10:37:07-0600",
+    "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+    "git_dirty": true,
+    "host": "Darwin arm64",
+    "vm_kernel": "6.8.0-117-generic",
+    "vm_cpus": 10,
+    "vm_memory_bytes": 14622380032,
+    "cgroup_version": "2",
+    "docker": "29.5.2",
+    "versions": {
+     "KIND_NODE_IMAGE": "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
+     "JEMALLOC_VERSION": "5.3.1",
+     "JEMALLOC_SHA256": "3826bc80232f22ed5c4662f3034f799ca316e819103bdc7bb99018a421706f92",
+     "GO_VERSION": "1.27.5",
+     "GO_DIGEST": "sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a",
+     "CLUSTER_NAME": "reclaim"
+    },
+    "host_cpu": "Apple M5 Pro"
+   },
+   "parameters": {
+    "seconds": 300,
+    "every_s": 18
+   },
+   "groups": {
+    "fixed": {
+     "pods": 24,
+     "resizes": {
+      "grow:applied": 366.0,
+      "shrink:UsageAboveTarget": 8.0,
+      "shrink:applied": 362.0
+     },
+     "purged_gib": 66.98549270629883,
+     "requests": 36408,
+     "failed_requests": 0,
+     "restarts": 0,
+     "oom_kills": 0,
+     "pods_replaced": 0,
+     "reserved_avg": 210.72751947886061,
+     "shrink_s": {
+      "0.5": 0.11971223021582734,
+      "0.99": 0.5103999999999996
+     },
+     "purge_s": {
+      "0.5": 0.015564516129032258,
+      "0.99": 0.06768888888888897
+     },
+     "grow_patch_s": {
+      "0.5": 0.12303030303030303,
+      "0.99": 1.1500521739130432
+     }
+    },
+    "follow": {
+     "pods": 4,
+     "resizes": {
+      "grow:applied": 85.0,
+      "shrink:applied": 19.0
+     },
+     "purged_gib": 11.175056457519531,
+     "requests": 6049,
+     "failed_requests": 19,
+     "restarts": 2,
+     "oom_kills": 2,
+     "pods_replaced": 0,
+     "reserved_avg": 299.6212798569421,
+     "shrink_s": {
+      "0.5": 0.04857142857142857,
+      "0.99": 19.993599999999997
+     },
+     "purge_s": {
+      "0.5": 0.00826923076923077,
+      "0.99": 0.019657894736842103
+     },
+     "grow_patch_s": {
+      "0.5": 0.009375000000000001,
+      "0.99": 0.665599999999995
+     }
+    }
+   },
+   "operator": {
+    "cpu_cores": 0.044612903225806445,
+    "memory_mib": 65.5625
+   },
+   "build": "c443062f, before the fixes",
+   "operator_restarted_before": false
+  },
+  {
+   "environment": {
+    "date": "2026-12-25T10:42:48-0600",
+    "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+    "git_dirty": true,
+    "host": "Darwin arm64",
+    "vm_kernel": "6.8.0-117-generic",
+    "vm_cpus": 10,
+    "vm_memory_bytes": 14622380032,
+    "cgroup_version": "2",
+    "docker": "29.5.2",
+    "versions": {
+     "KIND_NODE_IMAGE": "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
+     "JEMALLOC_VERSION": "5.3.1",
+     "JEMALLOC_SHA256": "3826bc80232f22ed5c4662f3034f799ca316e819103bdc7bb99018a421706f92",
+     "GO_VERSION": "1.27.5",
+     "GO_DIGEST": "sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a",
+     "CLUSTER_NAME": "reclaim"
+    },
+    "host_cpu": "Apple M5 Pro"
+   },
+   "parameters": {
+    "seconds": 300,
+    "every_s": 18
+   },
+   "groups": {
+    "fixed": {
+     "pods": 24,
+     "resizes": {
+      "grow:applied": 396.0,
+      "shrink:UsageAboveTarget": 1.0,
+      "shrink:applied": 407.0
+     },
+     "purged_gib": 75.23567581176758,
+     "requests": 36408,
+     "failed_requests": 0,
+     "restarts": 0,
+     "oom_kills": 0,
+     "pods_replaced": 0,
+     "reserved_avg": 161.82484281799128,
+     "shrink_s": {
+      "0.5": 0.10713567839195981,
+      "0.99": 1.5180800000000019
+     },
+     "purge_s": {
+      "0.5": 0.01592896174863388,
+      "0.99": 0.10493333333333339
+     },
+     "grow_patch_s": {
+      "0.5": 0.024566929133858266,
+      "0.99": 0.2309333333333325
+     }
+    },
+    "follow": {
+     "pods": 4,
+     "resizes": {
+      "grow:applied": 92.0,
+      "shrink:UsageAboveTarget": 4.0,
+      "shrink:applied": 33.0
+     },
+     "purged_gib": 11.509101867675781,
+     "requests": 6068,
+     "failed_requests": 0,
+     "restarts": 0,
+     "oom_kills": 0,
+     "pods_replaced": 0,
+     "reserved_avg": 281.97365271398075,
+     "shrink_s": {
+      "0.5": 0.06,
+      "0.99": 19.635200000000005
+     },
+     "purge_s": {
+      "0.5": 0.011666666666666667,
+      "0.99": 0.10720000000000027
+     },
+     "grow_patch_s": {
+      "0.5": 0.015,
+      "0.99": 0.07582222222222224
+     }
+    }
+   },
+   "operator": {
+    "cpu_cores": 0.04951612903225806,
+    "memory_mib": 63.12109375
+   },
+   "build": "with the fixes",
+   "operator_restarted_before": true
+  }
+ ]
+}

@@ -2,23 +2,31 @@
  "memory": {
   "values": {
    "reserved_reduction_percent": {
-    "periodic": 35.5,
-    "random": 33.7,
-    "sustained": 14.3,
-    "growing": 5.6,
-    "idle": 62.4,
-    "surge": 24.1,
-    "fragment": 32.6
+    "periodic": 47.6,
+    "random": 40.4,
+    "sustained": 24.4,
+    "growing": 31.6,
+    "idle": 68.6,
+    "surge": 38.9,
+    "fragment": 37.2
    },
    "reserved_mean_over_patterns_mib": {
     "fixed": 768.0,
     "fixed-tuned": 768.0,
-    "observe": 800.0,
-    "enforce": 539.4,
-    "enforce-follow": 588.1,
-    "enforce-tuned": 540.8
+    "observe": 784.0,
+    "enforce": 448.1,
+    "enforce-follow": 591.9,
+    "enforce-tuned": 455.1
    },
-   "enforce_vs_fixed_percent": 29.8,
+   "perfect_fixed_request_mib": {
+    "peak": 570,
+    "peak_and_20_percent": 661
+   },
+   "enforce_vs_perfect_fixed_percent": {
+    "peak": 21.4,
+    "peak_and_20_percent": 32.2
+   },
+   "enforce_vs_fixed_percent": 41.6,
    "patterns_with_kills_in_fixed_or_enforce": [
     "fragment"
    ],
@@ -28,47 +36,66 @@
     },
     "fixed-tuned": {},
     "observe": {
-     "fragment": 3
+     "fragment": 2
     },
     "enforce": {
      "fragment": 3
     },
     "enforce-follow": {
-     "periodic": 6,
-     "random": 4,
-     "sustained": 4,
-     "surge": 6,
-     "fragment": 5
+     "periodic": 9,
+     "random": 3,
+     "sustained": 3,
+     "surge": 7,
+     "fragment": 4
     },
     "enforce-tuned": {}
    },
-   "enforce_vs_fixed_percent_without_those": 29.3,
+   "enforce_vs_fixed_percent_without_those": 42.4,
    "used_mean_over_patterns_mib": {
-    "fixed": 444.9,
-    "fixed-tuned": 193.3,
-    "observe": 451.1,
-    "enforce": 279.4,
-    "enforce-follow": 236.8,
-    "enforce-tuned": 193.7
+    "fixed": 448.9,
+    "fixed-tuned": 194.0,
+    "observe": 454.6,
+    "enforce": 268.6,
+    "enforce-follow": 232.6,
+    "enforce-tuned": 194.4
    },
    "oom_kills": {
     "fixed": 3,
     "fixed-tuned": 0,
-    "observe": 3,
+    "observe": 2,
     "enforce": 3,
-    "enforce-follow": 25,
+    "enforce-follow": 26,
     "enforce-tuned": 0
    },
-   "runs": 126
+   "runs": 126,
+   "above_reservation_percent": {
+    "fixed": 0.0,
+    "fixed-tuned": 0.0,
+    "observe": 0.0,
+    "enforce": 1.0,
+    "enforce-follow": 0.2,
+    "enforce-tuned": 1.1
+   },
+   "static_request_at_enforce_average": {
+    "fixed": {
+     "above_request_percent": 48.1,
+     "above_request_mean_mib": 62.5
+    },
+    "fixed-tuned": {
+     "above_request_percent": 4.0,
+     "above_request_mean_mib": 5.6
+    }
+   }
   },
   "source": "results/bench-memory.json",
   "calculation": "bench/report.py, function memory()",
   "command": "make benchmark-memory report",
   "baseline": "fixed",
   "environment": {
-   "date": "2026-12-22T04:17:37-0600",
-   "git_commit": "d8b9ffea3d2862451b750339e27ae2ddfdbc114c",
-   "git_dirty": false,
+   "date": "2026-12-25T02:36:13-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "c443062f4dbe86cb64e8ca67f21edfe28d5698ae54d30e42414c2d5aad0d98de",
    "host_cpu": "Apple M5 Pro",
    "vm_kernel": "6.8.0-117-generic",
    "vm_cpus": 10,
@@ -76,21 +103,151 @@
   },
   "limitations": "One laptop and node, compressed time scale, synthetic traffic that favours resizing"
  },
+ "memory-defaults": {
+  "values": {
+   "reserved_mib": {
+    "periodic": {
+     "fixed": 768,
+     "enforce": 579
+    },
+    "idle": {
+     "fixed": 768,
+     "enforce": 469
+    },
+    "surge": {
+     "fixed": 768,
+     "enforce": 784
+    }
+   },
+   "reduction_percent": {
+    "periodic": 24.6,
+    "idle": 38.9,
+    "surge": -2.1
+   }
+  },
+  "source": "results/bench-memory-defaults.json",
+  "calculation": "bench/report.py, function memory_defaults()",
+  "command": "make benchmark-memory-defaults report",
+  "baseline": "fixed",
+  "environment": {
+   "date": "2026-12-25T09:34:39-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "5e20d0d8e83b1a00a2c447a101e5357e014473c6dee3ea56f3a11735aafaf1d4",
+   "host_cpu": "Apple M5 Pro",
+   "vm_kernel": "6.8.0-117-generic",
+   "vm_cpus": 10,
+   "vm_memory_bytes": 14622380032
+  },
+  "limitations": "Few cycles per run"
+ },
+ "learned": {
+  "values": {
+   "enforce": {
+    "reserved_mib": 414.4,
+    "shrinks": 188,
+    "grows": 150,
+    "oom_kills": 0,
+    "restarts": 0,
+    "above_reservation_percent": 0.9,
+    "predictions": {
+     "right": 0,
+     "wrong": 0
+    }
+   },
+   "enforce-learned": {
+    "reserved_mib": 379.8,
+    "shrinks": 201,
+    "grows": 165,
+    "oom_kills": 0,
+    "restarts": 0,
+    "above_reservation_percent": 0.6,
+    "predictions": {
+     "right": 46,
+     "wrong": 1
+    }
+   },
+   "enforce-follow": {
+    "reserved_mib": 619.3,
+    "shrinks": 81,
+    "grows": 121,
+    "oom_kills": 42,
+    "restarts": 42,
+    "above_reservation_percent": 0.0,
+    "predictions": {
+     "right": 0,
+     "wrong": 0
+    }
+   },
+   "enforce-follow-learned": {
+    "reserved_mib": 609.1,
+    "shrinks": 90,
+    "grows": 123,
+    "oom_kills": 42,
+    "restarts": 42,
+    "above_reservation_percent": 0.0,
+    "predictions": {
+     "right": 27,
+     "wrong": 2
+    }
+   }
+  },
+  "source": "results/bench-learned.json",
+  "calculation": "bench/report.py, function learned()",
+  "command": "make benchmark-learned report",
+  "baseline": "strategy Reactive",
+  "environment": {
+   "date": "2026-12-25T04:26:31-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "c443062f4dbe86cb64e8ca67f21edfe28d5698ae54d30e42414c2d5aad0d98de",
+   "host_cpu": "Apple M5 Pro",
+   "vm_kernel": "6.8.0-117-generic",
+   "vm_cpus": 10,
+   "vm_memory_bytes": 14622380032
+  },
+  "limitations": "Regular synthetic traffic, compressed time scale"
+ },
+ "diagnose": {
+  "values": {
+   "right": 19,
+   "of": 21,
+   "leaks_found": 6,
+   "leaks": 6,
+   "false_leaks": 0,
+   "others": 15
+  },
+  "source": "results/bench-diagnose.json",
+  "calculation": "bench/report.py, function diagnose()",
+  "command": "make benchmark-diagnose report",
+  "baseline": "none",
+  "environment": {
+   "date": "2026-12-25T11:37:35-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "1acc6d1cd6db8ff8626d0265030bdd42630edab7ee49be1c60c11b9337f13c61",
+   "host_cpu": "Apple M5 Pro",
+   "vm_kernel": "6.8.0-117-generic",
+   "vm_cpus": 10,
+   "vm_memory_bytes": 14622380032
+  },
+  "limitations": "Fast synthetic growth on one node"
+ },
  "vpa": {
   "values": {
    "idle": {
     "fixed": 768.0,
-    "enforce": 275.5,
+    "enforce": 245.8,
     "vpa-default": 768.0,
-    "vpa-fast": 537.7,
-    "vpa-fast-tuned": 229.3
+    "vpa-fast": 580.3,
+    "vpa-fast-tuned": 244.2
    },
    "periodic": {
     "fixed": 768.0,
-    "enforce": 664.9,
+    "enforce": 542.0,
     "vpa-default": 768.0,
-    "vpa-fast": 599.9,
-    "vpa-fast-tuned": 560.9
+    "vpa-fast": 592.2,
+    "vpa-fast-tuned": 564.8
    }
   },
   "source": "results/bench-vpa.json",
@@ -98,9 +255,10 @@
   "command": "make benchmark-vpa report",
   "baseline": "fixed",
   "environment": {
-   "date": "2026-12-22T05:22:22-0600",
-   "git_commit": "d8b9ffea3d2862451b750339e27ae2ddfdbc114c",
-   "git_dirty": false,
+   "date": "2026-12-25T07:30:36-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "c443062f4dbe86cb64e8ca67f21edfe28d5698ae54d30e42414c2d5aad0d98de",
    "host_cpu": "Apple M5 Pro",
    "vm_kernel": "6.8.0-117-generic",
    "vm_cpus": 10,
@@ -110,43 +268,88 @@
  },
  "latency": {
   "values": {
-   "requests": 1440000,
+   "requests": 4500000,
    "failed": 0,
    "operator": {
-    "cpu_cores": 0.003333333333333336,
-    "memory_mib": 47.7578125
+    "cpu_cores": 0.005166666666666586,
+    "memory_mib": 56.07421875
    },
    "change_percent_median": {
+    "control": {
+     "p50": 0.0,
+     "p99": 0.9,
+     "p999": -15.4,
+     "cpu": -1.0,
+     "cpu_interval": [
+      -5.4,
+      1.7
+     ],
+     "p99_interval": [
+      -1.7,
+      4.1
+     ]
+    },
     "fixed-tuned": {
-     "p50": -0.3,
-     "p99": -0.1,
-     "p999": -4.2,
-     "cpu": 0.3
+     "p50": -0.9,
+     "p99": 1.4,
+     "p999": 7.2,
+     "cpu": 6.8,
+     "cpu_interval": [
+      -1.6,
+      10.0
+     ],
+     "p99_interval": [
+      -1.2,
+      4.7
+     ]
     },
     "observe": {
-     "p50": -1.0,
-     "p99": 0.3,
-     "p999": 28.7,
-     "cpu": 2.1
+     "p50": 0.2,
+     "p99": -0.7,
+     "p999": 2.1,
+     "cpu": 1.0,
+     "cpu_interval": [
+      -0.5,
+      3.6
+     ],
+     "p99_interval": [
+      -5.2,
+      2.8
+     ]
     },
     "enforce": {
-     "p50": -0.5,
-     "p99": -0.8,
-     "p999": -5.4,
-     "cpu": 6.0
+     "p50": -0.3,
+     "p99": 0.0,
+     "p999": -0.7,
+     "cpu": 4.5,
+     "cpu_interval": [
+      2.6,
+      8.2
+     ],
+     "p99_interval": [
+      -1.2,
+      1.3
+     ]
     }
    },
-   "sidecar_cpu_cores": 0.0022,
-   "sidecar_memory_mib": 5.8
+   "own_threads_cpu_percent": {
+    "observe": 0.9,
+    "enforce": 1.6
+   },
+   "repeated_reps": 0,
+   "outside_cores_max": 1.4,
+   "sidecar_cpu_cores": 0.0005,
+   "sidecar_memory_mib": 5.0
   },
   "source": "results/bench-latency.json",
   "calculation": "bench/report.py, function latency()",
   "command": "make benchmark-latency report",
   "baseline": "fixed, same repetition",
   "environment": {
-   "date": "2026-12-22T03:46:32-0600",
-   "git_commit": "462fd373923e2e22234515d2931a784790e0f21c",
-   "git_dirty": false,
+   "date": "2026-12-25T03:09:19-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "c443062f4dbe86cb64e8ca67f21edfe28d5698ae54d30e42414c2d5aad0d98de",
    "host_cpu": "Apple M5 Pro",
    "vm_kernel": "6.8.0-117-generic",
    "vm_cpus": 10,
@@ -154,17 +357,240 @@
   },
   "limitations": "One laptop; client and server share the machine"
  },
+ "latency-defaults": {
+  "values": {
+   "requests": 16500000,
+   "failed": 0,
+   "operator": {
+    "cpu_cores": 0.0022121212121212243,
+    "memory_mib": 62.91796875
+   },
+   "change_percent_median": {
+    "control": {
+     "p50": 0.0,
+     "p99": -0.8,
+     "p999": 1.8,
+     "cpu": -0.7,
+     "cpu_interval": [
+      -0.9,
+      0.2
+     ],
+     "p99_interval": [
+      -1.9,
+      2.2
+     ]
+    },
+    "fixed-tuned": {
+     "p50": 0.0,
+     "p99": 1.0,
+     "p999": 1.3,
+     "cpu": 0.7,
+     "cpu_interval": [
+      -1.6,
+      1.4
+     ],
+     "p99_interval": [
+      -2.0,
+      1.5
+     ]
+    },
+    "observe": {
+     "p50": -0.6,
+     "p99": -1.2,
+     "p999": 1.7,
+     "cpu": 0.7,
+     "cpu_interval": [
+      -2.5,
+      1.2
+     ],
+     "p99_interval": [
+      -4.5,
+      0.1
+     ]
+    },
+    "enforce": {
+     "p50": -1.1,
+     "p99": 0.5,
+     "p999": -3.0,
+     "cpu": 0.9,
+     "cpu_interval": [
+      0.3,
+      2.1
+     ],
+     "p99_interval": [
+      -3.0,
+      1.2
+     ]
+    }
+   },
+   "own_threads_cpu_percent": {
+    "observe": 0.9,
+    "enforce": 1.2
+   },
+   "repeated_reps": 0,
+   "outside_cores_max": 1.1,
+   "sidecar_cpu_cores": 0.0003,
+   "sidecar_memory_mib": 5.0
+  },
+  "source": "results/bench-latency-defaults.json",
+  "calculation": "bench/report.py, function latency_defaults()",
+  "command": "make benchmark-latency-defaults report",
+  "baseline": "fixed, same repetition",
+  "environment": {
+   "date": "2026-12-25T06:34:05-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "c443062f4dbe86cb64e8ca67f21edfe28d5698ae54d30e42414c2d5aad0d98de",
+   "host_cpu": "Apple M5 Pro",
+   "vm_kernel": "6.8.0-117-generic",
+   "vm_cpus": 10,
+   "vm_memory_bytes": 14622380032
+  },
+  "limitations": "As latency; few repetitions, one burst every 10 minutes"
+ },
+ "budget": {
+  "values": {
+   "fixed": {
+    "cpu_percent": 0.0,
+    "cpu_interval": [
+     0.0,
+     0.0
+    ],
+    "shrinks": 0.0,
+    "reserved_mib": 768,
+    "failed": 0
+   },
+   "control": {
+    "cpu_percent": -1.4,
+    "cpu_interval": [
+     -1.9,
+     2.2
+    ],
+    "shrinks": 0,
+    "reserved_mib": 768,
+    "failed": 0
+   },
+   "enforce": {
+    "cpu_percent": 9.8,
+    "cpu_interval": [
+     5.8,
+     11.0
+    ],
+    "shrinks": 14.0,
+    "reserved_mib": 291,
+    "failed": 0
+   },
+   "budget-2": {
+    "cpu_percent": 2.6,
+    "cpu_interval": [
+     0.7,
+     11.2
+    ],
+    "shrinks": 6.0,
+    "reserved_mib": 478,
+    "failed": 0
+   },
+   "budget-1": {
+    "cpu_percent": 4.1,
+    "cpu_interval": [
+     2.8,
+     6.1
+    ],
+    "shrinks": 5.0,
+    "reserved_mib": 488,
+    "failed": 0
+   }
+  },
+  "source": "results/bench-budget.json",
+  "calculation": "bench/report.py, function budget()",
+  "command": "make benchmark-budget report",
+  "baseline": "fixed, same repetition",
+  "environment": {
+   "date": "2026-12-25T06:07:44-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "c443062f4dbe86cb64e8ca67f21edfe28d5698ae54d30e42414c2d5aad0d98de",
+   "host_cpu": "Apple M5 Pro",
+   "vm_kernel": "6.8.0-117-generic",
+   "vm_cpus": 10,
+   "vm_memory_bytes": 14622380032
+  },
+  "limitations": "As latency; compressed time scale"
+ },
+ "purge-latency": {
+  "values": {
+   "300": {
+    "purges": 120,
+    "purge_ms": {
+     "p50": 30.7,
+     "max": 43.9
+    },
+    "no_purge": {
+     "requests": 3817,
+     "p50": 0.82,
+     "p90": 2.02,
+     "p99": 3.51,
+     "max": 5.3
+    },
+    "purge": {
+     "requests": 3753,
+     "p50": 0.82,
+     "p90": 2.03,
+     "p99": 3.33,
+     "max": 7.61
+    },
+    "failed": 0
+   },
+   "1000": {
+    "purges": 120,
+    "purge_ms": {
+     "p50": 65.0,
+     "max": 78.1
+    },
+    "no_purge": {
+     "requests": 7961,
+     "p50": 0.79,
+     "p90": 2.07,
+     "p99": 3.63,
+     "max": 11.97
+    },
+    "purge": {
+     "requests": 7715,
+     "p50": 0.77,
+     "p90": 1.94,
+     "p99": 3.31,
+     "max": 7.67
+    },
+    "failed": 0
+   }
+  },
+  "source": "results/bench-purge-latency.json",
+  "calculation": "bench/report.py, function purge_latency()",
+  "command": "make benchmark-purge-latency report",
+  "baseline": "none",
+  "environment": {
+   "date": "2026-12-25T08:42:07-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "5e20d0d8e83b1a00a2c447a101e5357e014473c6dee3ea56f3a11735aafaf1d4",
+   "host_cpu": "Apple M5 Pro",
+   "vm_kernel": "6.8.0-117-generic",
+   "vm_cpus": 10,
+   "vm_memory_bytes": 14622380032
+  },
+  "limitations": "No Kubernetes; client and server share the machine"
+ },
  "overhead": {
   "values": {
    "get_stats_us": {
     "p50": 148.0,
-    "p99": 201.0
+    "p99": 211.0
    },
    "purge_ms": {
-    "64": 2.7,
-    "256": 7.9,
-    "1024": 25.3,
-    "2048": 47.0
+    "64": 2.3,
+    "256": 11.9,
+    "1024": 36.6,
+    "2048": 63.5
    }
   },
   "source": "results/bench-overhead.json",
@@ -172,9 +598,10 @@
   "command": "make benchmark-overhead report",
   "baseline": "none",
   "environment": {
-   "date": "2026-12-22T03:45:14-0600",
-   "git_commit": "462fd373923e2e22234515d2931a784790e0f21c",
-   "git_dirty": false,
+   "date": "2026-12-25T06:02:28-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "c443062f4dbe86cb64e8ca67f21edfe28d5698ae54d30e42414c2d5aad0d98de",
    "host_cpu": "Apple M5 Pro",
    "vm_kernel": "6.8.0-117-generic",
    "vm_cpus": 10,
@@ -185,35 +612,37 @@
  "reliability": {
   "values": {
    "fixed": {
-    "cycles_started": 1200.0,
-    "shrinks_applied": 1200.0,
-    "stopped_before_resizing": 0,
+    "cycles_started": 1197.0,
+    "shrinks_applied": 1196.0,
+    "stopped_before_resizing": 1.0,
     "failed_resizes": 0.0,
     "applied_percent_of_resizes": 100.0,
-    "applied_percent_of_cycles": 100.0,
-    "grows": 1181.0,
+    "applied_percent_of_cycles": 99.92,
+    "grows": 1177.0,
+    "failed_grows": 0,
     "oom_kills": 0,
     "restarts": 0,
     "requests": 109200,
     "failed_requests": 0,
-    "by_reason": {}
+    "by_reason": {
+     "shrink:UsageAboveTarget": 1.0
+    }
    },
    "follow": {
-    "cycles_started": 102.0,
-    "shrinks_applied": 99.0,
-    "stopped_before_resizing": 1.0,
-    "failed_resizes": 2.0,
-    "applied_percent_of_resizes": 98.02,
-    "applied_percent_of_cycles": 97.06,
-    "grows": 242.0,
-    "oom_kills": 0,
-    "restarts": 0,
-    "requests": 18200,
-    "failed_requests": 0,
+    "cycles_started": 47.0,
+    "shrinks_applied": 47.0,
+    "stopped_before_resizing": 0,
+    "failed_resizes": 0.0,
+    "applied_percent_of_resizes": 100.0,
+    "applied_percent_of_cycles": 100.0,
+    "grows": 252.0,
+    "failed_grows": 1.0,
+    "oom_kills": 1,
+    "restarts": 1,
+    "requests": 18192,
+    "failed_requests": 8,
     "by_reason": {
-     "grow:ResizeError": 4.0,
-     "shrink:ResizeError": 2.0,
-     "shrink:UsageAboveTarget": 1.0
+     "grow:ResizeError": 1.0
     }
    }
   },
@@ -222,9 +651,10 @@
   "command": "make benchmark-reliability report",
   "baseline": "none",
   "environment": {
-   "date": "2026-12-22T05:06:54-0600",
-   "git_commit": "d8b9ffea3d2862451b750339e27ae2ddfdbc114c",
-   "git_dirty": false,
+   "date": "2026-12-25T08:57:02-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "5e20d0d8e83b1a00a2c447a101e5357e014473c6dee3ea56f3a11735aafaf1d4",
    "host_cpu": "Apple M5 Pro",
    "vm_kernel": "6.8.0-117-generic",
    "vm_cpus": 10,
@@ -232,38 +662,127 @@
   },
   "limitations": "One run of one synthetic service"
  },
+ "soak": {
+  "values": {
+   "fixed": {
+    "cycles_started": 11246.0,
+    "shrinks_applied": 11241.0,
+    "stopped_before_resizing": 5.0,
+    "failed_resizes": 0.0,
+    "applied_percent_of_resizes": 100.0,
+    "applied_percent_of_cycles": 99.96,
+    "grows": 11907.0,
+    "failed_grows": 0,
+    "oom_kills": 0,
+    "restarts": 0,
+    "requests": 1055616,
+    "failed_requests": 0,
+    "by_reason": {
+     "shrink:UsageAboveTarget": 5.0
+    }
+   },
+   "follow": {
+    "cycles_started": 500.0,
+    "shrinks_applied": 492.0,
+    "stopped_before_resizing": 8.0,
+    "failed_resizes": 0.0,
+    "applied_percent_of_resizes": 100.0,
+    "applied_percent_of_cycles": 98.4,
+    "grows": 2501.0,
+    "failed_grows": 18.0,
+    "oom_kills": 12,
+    "restarts": 12,
+    "requests": 175807,
+    "failed_requests": 129,
+    "by_reason": {
+     "grow:ResizeError": 18.0,
+     "shrink:UsageAboveTarget": 8.0
+    }
+   }
+  },
+  "source": "results/bench-soak.json",
+  "calculation": "bench/report.py, function soak()",
+  "command": "make benchmark-soak report",
+  "baseline": "none",
+  "environment": {
+   "date": "2026-12-25T12:09:11-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "1acc6d1cd6db8ff8626d0265030bdd42630edab7ee49be1c60c11b9337f13c61",
+   "host_cpu": "Apple M5 Pro",
+   "vm_kernel": "6.8.0-117-generic",
+   "vm_cpus": 10,
+   "vm_memory_bytes": 14622380032
+  },
+  "limitations": "One run of one synthetic service"
+ },
+ "hugepages": {
+  "values": {
+   "default": {
+    "burst_mib": 394.4,
+    "purged_mib": 75.9,
+    "rested_mib": 75.9,
+    "rested_huge_mib": 0.0,
+    "purged_again_mib": 75.8
+   },
+   "thp:always": {
+    "burst_mib": 416.3,
+    "purged_mib": 98.7,
+    "rested_mib": 99.6,
+    "rested_huge_mib": 76.0,
+    "purged_again_mib": 99.5
+   }
+  },
+  "source": "results/bench-hugepages.json",
+  "calculation": "bench/report.py, function hugepages()",
+  "command": "make benchmark-hugepages report",
+  "baseline": "none",
+  "environment": {
+   "date": "2026-12-25T06:02:37-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "c443062f4dbe86cb64e8ca67f21edfe28d5698ae54d30e42414c2d5aad0d98de",
+   "host_cpu": "Apple M5 Pro",
+   "vm_kernel": "6.8.0-117-generic",
+   "vm_cpus": 10,
+   "vm_memory_bytes": 14622380032
+  },
+  "limitations": "No Kubernetes; one kernel"
+ },
  "scale": {
   "values": {
    "pods": 130,
    "managed": 130.0,
-   "seconds": 100.04497312498279,
+   "seconds": 100.03004312515259,
    "bursts": 650,
    "failed_bursts": 0,
-   "shrinks": 504.0,
-   "grows": 539.0,
+   "shrinks": 498.0,
+   "grows": 642.0,
+   "stopped_before_resizing": 0,
    "failed_resizes": 0.0,
-   "reconciles_per_s": 14.933284035506677,
+   "reconciles_per_s": 13.046080549692949,
    "reconcile_s": {
-    "0.5": 0.022915584415584417,
-    "0.99": 0.14514999999999986
+    "0.5": 0.033386948529411764,
+    "0.99": 0.2658333333333341
    },
    "grow_patch_s": {
-    "0.5": 1.2148502994011976,
-    "0.99": 2.533022784810127
+    "0.5": 1.553151364764268,
+    "0.99": 4.833576811594202
    },
    "restarts": 0,
-   "cpu_cores": 0.2077065878566457,
-   "memory_mib": 106.73046875,
-   "resizes_per_min": 625.5186847001391
+   "cpu_cores": 0.2663199891523526,
+   "memory_mib": 111.2578125,
+   "resizes_per_min": 683.794566742527
   },
   "source": "results/bench-scale.json",
   "calculation": "bench/report.py, function scale()",
   "command": "make benchmark-scale report",
   "baseline": "none",
   "environment": {
-   "date": "2026-12-22T04:50:19-0600",
-   "git_commit": "d8b9ffea3d2862451b750339e27ae2ddfdbc114c",
-   "git_dirty": false,
+   "date": "2026-12-25T08:48:44-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "5e20d0d8e83b1a00a2c447a101e5357e014473c6dee3ea56f3a11735aafaf1d4",
    "host_cpu": "Apple M5 Pro",
    "vm_kernel": "6.8.0-117-generic",
    "vm_cpus": 10,
@@ -271,19 +790,94 @@
   },
   "limitations": "One node; small pods; API server on the same machine"
  },
+ "nodes": {
+  "values": {
+   "default_limit": {
+    "pods": 12,
+    "most_freed_on_a_node_mib": 307
+   },
+   "capacity": {
+    "pods_without": 9,
+    "pods_with": 15,
+    "all_running_after_s": 21.3
+   },
+   "leader_deleted_takeover_s": 0.7,
+   "overfilled": {
+    "pods": 15,
+    "failed_bursts": 5,
+    "restarts": {
+     "app: Error, exit code 137": 5
+    },
+    "pods_evicted_or_failed": [],
+    "most_pods_reported_blocked": 15,
+    "recovered_after_s": 19.9
+   },
+   "node_lost_takeover_s": 18.1,
+   "node_lost_all_pods_back_s": 56.9
+  },
+  "source": "results/e2e-nodes.json",
+  "calculation": "bench/report.py, function nodes()",
+  "command": "make e2e-nodes report",
+  "baseline": "none",
+  "environment": {
+   "date": "2026-12-25T11:21:47-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "5e20d0d8e83b1a00a2c447a101e5357e014473c6dee3ea56f3a11735aafaf1d4",
+   "host_cpu": "Apple M5 Pro",
+   "vm_kernel": "6.8.0-117-generic",
+   "vm_cpus": 10,
+   "vm_memory_bytes": 14622380032
+  },
+  "limitations": "Four kind nodes on one computer; one run"
+ },
+ "nodelimit": {
+  "values": {
+   "none": {
+    "limit_percent": 0,
+    "pods": "15",
+    "lost": 19,
+    "bursts": 4,
+    "most_freed_mib": 2080
+   },
+   "limited": {
+    "limit_percent": 15,
+    "pods": "11 to 12",
+    "lost": 1,
+    "bursts": 12,
+    "most_freed_mib": 307
+   }
+  },
+  "source": "results/bench-nodelimit.json",
+  "calculation": "bench/report.py, function nodelimit()",
+  "command": "make benchmark-nodelimit report",
+  "baseline": "none",
+  "environment": {
+   "date": "2026-12-25T11:53:12-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "1acc6d1cd6db8ff8626d0265030bdd42630edab7ee49be1c60c11b9337f13c61",
+   "host_cpu": "Apple M5 Pro",
+   "vm_kernel": "6.8.0-117-generic",
+   "vm_cpus": 10,
+   "vm_memory_bytes": 14622380032
+  },
+  "limitations": "Four kind nodes on one computer; one pod size, one limit"
+ },
  "faults": {
   "values": {
-   "scenarios": 15,
-   "passed": 15
+   "scenarios": 30,
+   "passed": 30
   },
   "source": "results/bench-faults.json",
   "calculation": "bench/report.py, function faults()",
   "command": "make benchmark-faults report",
   "baseline": "none",
   "environment": {
-   "date": "2026-12-22T05:02:58-0600",
-   "git_commit": "d8b9ffea3d2862451b750339e27ae2ddfdbc114c",
-   "git_dirty": false,
+   "date": "2026-12-25T10:48:38-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "5e20d0d8e83b1a00a2c447a101e5357e014473c6dee3ea56f3a11735aafaf1d4",
    "host_cpu": "Apple M5 Pro",
    "vm_kernel": "6.8.0-117-generic",
    "vm_cpus": 10,
@@ -294,28 +888,29 @@
  "redis": {
   "values": {
    "reserved_mib": {
-    "fixed": 768.0000000000001,
-    "fixed-tuned": 768.0000000000001,
-    "observe": 800.0,
-    "enforce": 302.21758876961195
+    "fixed": 768.0,
+    "fixed-tuned": 768.0,
+    "observe": 784.0,
+    "enforce": 224.82608695652178
    },
    "used_mib": {
-    "fixed": 27.014928225533755,
-    "fixed-tuned": 25.33325234748413,
-    "observe": 26.368052948383063,
-    "enforce": 27.196494114985406
+    "fixed": 24.667187661117026,
+    "fixed-tuned": 25.400428119805788,
+    "observe": 25.9788997340217,
+    "enforce": 26.289953031978374
    },
-   "reserved_reduction_percent": 60.6,
-   "used_reduction_percent": -0.7
+   "reserved_reduction_percent": 70.7,
+   "used_reduction_percent": -6.6
   },
   "source": "results/bench-redis.json",
   "calculation": "bench/report.py, function redis()",
   "command": "make benchmark-redis report",
   "baseline": "fixed",
   "environment": {
-   "date": "2026-12-22T05:53:39-0600",
-   "git_commit": "a03b3e8d68f0fbd6f85c4f71dbf9d6394516dcab",
-   "git_dirty": false,
+   "date": "2026-12-25T05:56:47-0600",
+   "git_commit": "9147205c0b79af501f9a23224f5cd406296a625b",
+   "git_dirty": true,
+   "source_sha256": "c443062f4dbe86cb64e8ca67f21edfe28d5698ae54d30e42414c2d5aad0d98de",
    "host_cpu": "Apple M5 Pro",
    "vm_kernel": "6.8.0-117-generic",
    "vm_cpus": 10,
