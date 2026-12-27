@@ -16,6 +16,8 @@ tool that does this.
 | Kubernetes in-place resize | Mechanism only | No | Reclaim is built on it |
 | Vertical Pod Autoscaler (VPA) | Requests and limits, from usage history | No | Direct competitor |
 | Tuned jemalloc | Returns freed pages on a timer | It is the allocator | Direct competitor for the memory half |
+| Autopilot (Google, not public) | Limits, from usage history | No | Closest in spirit; for Google's own cluster manager |
+| Senpai / TMO (Meta) | Pushes cold pages out with `memory.reclaim` | No | Complementary: finds cold pages, needs swap for heap memory |
 | TCMalloc release rate | Returns freed pages at a set rate | It is the allocator | Same role as tuned jemalloc |
 | Goldilocks | Nothing; shows VPA recommendations | No | Complementary |
 | Karpenter | Adds and removes nodes, based on pod requests | No | Complementary: lower requests give it more to remove |
@@ -55,6 +57,22 @@ anything inside their pods.
 Sources: [features.md](https://github.com/kubernetes/autoscaler/blob/master/vertical-pod-autoscaler/docs/features.md),
 [known-limitations.md](https://github.com/kubernetes/autoscaler/blob/master/vertical-pod-autoscaler/docs/known-limitations.md) (master, after VPA 1.7).
 
+## Autopilot
+
+Google's Autopilot sets limits for jobs in its internal cluster manager from their usage history. It combines moving-window recommenders with an ensemble that picks the
+cheapest by past cost. The paper reports slack of 23% for autopiloted jobs against 46% for others. It works across thousands of machines and has run in production, which Reclaim has not.
+It does not talk to the allocator. Reclaim's learned strategy shares the idea of choosing by past cost, but decides *when* to shrink and in seconds instead of minutes.
+
+Source: [Autopilot, EuroSys 2020](https://doi.org/10.1145/3342195.3387524).
+
+## Senpai and Transparent Memory Offloading
+
+Meta's Senpai writes to `memory.reclaim` until pressure (PSI) rises slightly, which moves pages nobody touches to swap or compressed memory. It finds *cold* data that is still
+allocated, which Reclaim cannot. In return, heap memory needs swap, which many Kubernetes nodes do not have, and it does not change what the scheduler reserves. For memory the application
+has already freed, asking the allocator is cheaper: nothing has to be written anywhere.
+
+Sources: [TMO, ASPLOS 2022](https://doi.org/10.1145/3503222.3507731), [senpai](https://github.com/facebookincubator/senpai).
+
 ## Tuned jemalloc
 
 `background_thread:true` with a short `dirty_decay_ms` returns memory without outside help, and
@@ -91,8 +109,11 @@ Source: [tuning.md](https://github.com/google/tcmalloc/blob/master/docs/tuning.m
 
 ## Does Reclaim need to exist?
 
+For few people. Whoever can add `LD_PRELOAD` to a container can usually set `MALLOC_CONF` too, so the case "the allocator cannot be tuned" is rarer than it sounds.
+What remains is resizing that takes seconds, looks before it resizes, and gives memory back when anything goes wrong.
+
 A team running steady services, or services that already use a short decay, should first try
 tuned jemalloc with VPA. Reclaim is aimed at bursty jemalloc services with long idle periods.
-**They show that it is.** With its time constants cut to about a minute, VPA on tuned jemalloc reserved less memory than Reclaim in both patterns of
-the [comparison](performance.md#against-the-vertical-pod-autoscaler). Reclaim is worth its sidecar only where the allocator's settings cannot be changed, or where growing within
+The benchmarks support that caution. With its time constants cut to about a minute, VPA on tuned jemalloc reserved about as little memory as Reclaim in both patterns of
+the [comparison](performance.md#against-the-vertical-pod-autoscaler), and slightly less in an [earlier run](../results/history/bench-vpa-v1.json). Reclaim is worth its sidecar only where the allocator's settings cannot be changed, or where growing within
 a second or two, checking before each resize and restoring on failure matter more than the last megabytes.
