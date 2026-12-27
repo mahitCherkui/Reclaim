@@ -1,0 +1,94 @@
+# Unit tests of the alerts, run by `make test-alerts`. Each alert must fire on its problem and only on that.
+rule_files: [alerts.yaml]
+evaluation_interval: 1m
+tests:
+  - name: a healthy operator with a standby raises nothing
+    interval: 1m
+    input_series:
+      - { series: 'leader_election_master_status{name="reclaim-operator.reclaim.dev", instance="a"}', values: 1x120 }
+      - { series: 'leader_election_master_status{name="reclaim-operator.reclaim.dev", instance="b"}', values: 0x120 }
+      - { series: 'reclaim_agent_up{namespace="shop", policy="web", pod="web-1"}', values: 1x120 }
+      - { series: 'reclaim_growth_blocked{namespace="shop", policy="web", pod="web-1"}', values: 0 0 1 1 0x116 }
+      - { series: 'reclaim_oom_kills_total{namespace="shop", policy="web"}', values: 3x120 }
+      - { series: 'reclaim_resizes_total{namespace="shop", policy="web", direction="shrink", result="applied"}', values: 0+1x120 }
+      # Many failures, but fewer than successes.
+      - { series: 'reclaim_resizes_total{namespace="shop", policy="web", direction="shrink", result="UsageAboveTarget"}', values: 0+0.4x120 }
+      - { series: 'controller_runtime_reconcile_errors_total{controller="reclaimpolicy"}', values: 0 1x119 }
+      - { series: 'reclaim_growth_cause{namespace="shop", policy="web", pod="web-1", cause="WorkingSet"}', values: 1x120 }
+      # Looked like a leak while the service warmed up.
+      - { series: 'reclaim_growth_cause{namespace="shop", policy="web", pod="web-2", cause="PossibleLeak"}', values: 0.97x30 stale }
+      # Prometheus was away for a while.
+      - { series: 'reclaim_guard_state{namespace="shop", policy="web", state="Blind"}', values: 1x20 0x100 }
+      - { series: 'reclaim_guard_state{namespace="shop", policy="web", state="Open"}', values: 0x20 1x100 }
+      - { series: 'reclaim_evictions_total{namespace="shop", policy="web", resource="memory"}', values: 2x120 }
+      # The node ran out of disk.
+      - { series: 'reclaim_evictions_total{namespace="shop", policy="web", resource="other"}', values: 0x30 1x90 }
+      - { series: 'reclaim_restore_failures_total{namespace="shop", policy="web"}', values: 1x120 }
+    promql_expr_test:
+      - { expr: 'count(ALERTS{alertstate="firing"})', eval_time: 10m, exp_samples: [] }
+      - { expr: 'count(ALERTS{alertstate="firing"})', eval_time: 60m, exp_samples: [] }
+      - { expr: 'count(ALERTS{alertstate="firing"})', eval_time: 120m, exp_samples: [] }
+  - name: no operator runs
+    interval: 1m
+    input_series:
+      - { series: 'leader_election_master_status{name="reclaim-operator.reclaim.dev"}', values: 1x10 stale }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: ReclaimHasNoLeader, exp_alerts: [] }
+      - eval_time: 16m
+        alertname: ReclaimHasNoLeader
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: No Reclaim operator is in charge
+              description: Pods keep their size, but nothing grows them. Urgent for policies with limitPolicy Follow, where a pod cannot use more than it reserved.
+  - name: operators run but none leads
+    interval: 1m
+    input_series:
+      - { series: 'leader_election_master_status{name="reclaim-operator.reclaim.dev", instance="a"}', values: 0x20 }
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="ReclaimHasNoLeader", alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - { labels: 'ALERTS{alertname="ReclaimHasNoLeader", alertstate="firing", severity="critical"}', value: 1 }
+  - name: the first counters of a new leader
+    interval: 1m
+    input_series:
+      - { series: 'leader_election_master_status{name="reclaim-operator.reclaim.dev"}', values: 1x60 }
+      - { series: 'reclaim_oom_kills_total{namespace="shop", policy="web", instance="b"}', values: _x20 1x40 }
+      - { series: 'reclaim_evictions_total{namespace="shop", policy="web", resource="memory", instance="b"}', values: _x20 1x40 }
+    promql_expr_test:
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        eval_time: 25m
+        exp_samples:
+          - { labels: '{alertname="ReclaimPodOOMKilled"}', value: 1 }
+          - { labels: '{alertname="ReclaimPodEvicted"}', value: 1 }
+      - { expr: 'count(ALERTS{alertstate="firing"})', eval_time: 40m, exp_samples: [] }
+  - name: one problem of each kind
+    interval: 1m
+    input_series:
+      - { series: 'leader_election_master_status{name="reclaim-operator.reclaim.dev"}', values: 1x90 }
+      - { series: 'reclaim_agent_up{namespace="shop", policy="web", pod="web-1"}', values: 0x90 }
+      - { series: 'reclaim_growth_blocked{namespace="shop", policy="web", pod="web-2"}', values: 1x90 }
+      - { series: 'reclaim_oom_kills_total{namespace="shop", policy="web"}', values: 0x70 1x20 }
+      - { series: 'reclaim_resizes_total{namespace="shop", policy="web", direction="shrink", result="applied"}', values: 0+0.1x90 }
+      - { series: 'reclaim_resizes_total{namespace="shop", policy="web", direction="shrink", result="ResizeTimeout"}', values: 0+0.2x90 }
+      - { series: 'controller_runtime_reconcile_errors_total{controller="reclaimpolicy"}', values: 0+3x90 }
+      - { series: 'reclaim_growth_cause{namespace="shop", policy="web", pod="web-3", cause="PossibleLeak"}', values: 0.99x90 }
+      - { series: 'reclaim_guard_state{namespace="shop", policy="web", state="Blind"}', values: 1x90 }
+      - { series: 'reclaim_evictions_total{namespace="shop", policy="web", resource="memory"}', values: 0x70 1x20 }
+      - { series: 'reclaim_restore_failures_total{namespace="shop", policy="web"}', values: 0x60 0+1x30 }
+    promql_expr_test:
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        eval_time: 75m
+        exp_samples:
+          - { labels: '{alertname="ReclaimPodOOMKilled"}', value: 1 }
+          - { labels: '{alertname="ReclaimGrowthBlocked"}', value: 1 }
+          - { labels: '{alertname="ReclaimAgentDown"}', value: 1 }
+          - { labels: '{alertname="ReclaimPossibleLeak"}', value: 1 }
+          - { labels: '{alertname="ReclaimObjectiveUnknown"}', value: 1 }
+          - { labels: '{alertname="ReclaimPodEvicted"}', value: 1 }
+          - { labels: '{alertname="ReclaimRestoreFails"}', value: 1 }
+          - { labels: '{alertname="ReclaimShrinksFail"}', value: 1 }
+          - { labels: '{alertname="ReclaimReconcileErrors"}', value: 1 }
+      # The kill was at 71 minutes, so the alert ends by itself.
+      - { expr: 'count(ALERTS{alertname="ReclaimPodOOMKilled", alertstate="firing"})', eval_time: 85m, exp_samples: [] }

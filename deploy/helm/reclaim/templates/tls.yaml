@@ -36,6 +36,9 @@ kind: Secret
 metadata:
   name: reclaim-agent-tls
   namespace: {{ . }}
+  annotations:
+    # Injected pods mount this secret. If it went away with the chart, none of them could start again.
+    helm.sh/resource-policy: keep
   labels: {{- include "reclaim.labels" $ | nindent 4 }}
 type: Opaque
 data:

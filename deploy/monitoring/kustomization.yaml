@@ -4,7 +4,7 @@ namespace: reclaim-monitoring
 resources: [monitoring.yaml]
 configMapGenerator:
   - name: prometheus-config
-    files: [prometheus.yml]
+    files: [prometheus.yml, alerts.yaml]
   - name: grafana-provisioning
     files: [datasource.yaml, dashboards.yaml]
   - name: grafana-dashboards

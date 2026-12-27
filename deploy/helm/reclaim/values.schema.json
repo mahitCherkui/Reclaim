@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Reclaim",
+  "description": "Refuses unknown names, so that a misspelled safety setting is not silently ignored.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": { "type": "object" },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "repository": { "type": "string" }, "tag": { "type": ["string", "number"] }, "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] } }
+    },
+    "imagePullSecrets": { "type": "array", "items": { "type": "object" } },
+    "replicas": { "type": "integer", "minimum": 0 },
+    "paused": { "type": "boolean" },
+    "syncPeriod": { "type": "string" },
+    "maxNodeSavingsPercent": { "type": ["integer", "null"], "minimum": 0 },
+    "nodeSavingsCeilingPercent": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+    "nodeHistory": { "type": "string" },
+    "prometheusURL": { "type": "string" },
+    "prometheusCA": { "type": "string" },
+    "watchNamespace": { "type": "string" },
+    "agentTLS": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "generate": { "type": "boolean" }, "validityDays": { "type": "integer", "minimum": 1 }, "agentNamespaces": { "type": "array", "items": { "type": "string" } } }
+    },
+    "resources": { "type": "object" },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "port": { "type": "integer" }, "serviceMonitor": { "type": "boolean" }, "prometheusRule": { "type": "boolean" }, "labels": { "type": "object" } }
+    },
+    "nodeSelector": { "type": "object" },
+    "tolerations": { "type": "array" },
+    "affinity": { "type": "object" }
+  }
+}

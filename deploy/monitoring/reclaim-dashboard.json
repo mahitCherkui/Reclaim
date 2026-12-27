@@ -1522,7 +1522,7 @@
   {
    "id": 22,
    "type": "row",
-   "title": "Application",
+   "title": "Why it does what it does",
    "collapsed": false,
    "gridPos": {
     "x": 0,
@@ -1535,6 +1535,463 @@
   {
    "id": 23,
    "type": "timeseries",
+   "title": "Needed and planned for",
+   "description": "What a purge could not free, and the request the policy calls for. `reclaimctl explain` prints the reason for each pod's last change.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 41,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(reclaim_container_needed_bytes{namespace=~\"$namespace\",policy=~\"$policy\",pod=~\"$pod\"})",
+     "legendFormat": "Needed"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(reclaim_container_target_bytes{namespace=~\"$namespace\",policy=~\"$policy\",pod=~\"$pod\"})",
+     "legendFormat": "Planned request"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "lineInterpolation": "stepAfter",
+      "spanNulls": 15000
+     },
+     "min": 0
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Needed"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#e76624"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Planned request"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#338ced"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 24,
+   "type": "timeseries",
+   "title": "Bursts predicted",
+   "description": "Strategy Learned only, over the time range before each point. Mostly wrong predictions are no longer acted on.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 41,
+    "w": 4,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(increase(reclaim_predictions_total{namespace=~\"$namespace\",policy=~\"$policy\",result=\"right\"}[$__range]))",
+     "legendFormat": "In time"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(increase(reclaim_predictions_total{namespace=~\"$namespace\",policy=~\"$policy\",result=\"wrong\"}[$__range]))",
+     "legendFormat": "Wrong"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "lineInterpolation": "linear",
+      "spanNulls": 15000
+     },
+     "min": 0
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "In time"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#0aac23"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Wrong"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#dc3c3d"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 25,
+   "type": "timeseries",
+   "title": "Held in broken-up pages",
+   "description": "Memory in pages that hold at least one allocation, beyond the allocations. A purge cannot free it.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 41,
+    "w": 6,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(reclaim_container_fragmentation_bytes{namespace=~\"$namespace\",policy=~\"$policy\",pod=~\"$pod\"})",
+     "legendFormat": "Fragmentation"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "lineInterpolation": "linear",
+      "spanNulls": 15000
+     },
+     "min": 0
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Fragmentation"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#e24d8b"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 26,
+   "type": "timeseries",
+   "title": "Reasons for growing memory",
+   "description": "Strength of the evidence, not proof. PossibleLeak means that memory held in quiet moments keeps growing.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 41,
+    "w": 6,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "reclaim_growth_cause{namespace=~\"$namespace\",policy=~\"$policy\",pod=~\"$pod\",cause!~\"Steady|Learning\"}",
+     "legendFormat": "{{pod}}: {{cause}}"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "lineInterpolation": "linear",
+      "spanNulls": 15000
+     },
+     "min": 0,
+     "max": 1
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 27,
+   "type": "timeseries",
+   "title": "Objectives not met",
+   "description": "Policies with a guard. Open: the objective was missed. Blind: it cannot be read. Nothing shrinks in either case.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 49,
+    "w": 12,
+    "h": 5
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "reclaim_guard_state{namespace=~\"$namespace\",policy=~\"$policy\",state!=\"Closed\"} == 1",
+     "legendFormat": "{{policy}}: {{state}}"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "lineInterpolation": "linear",
+      "spanNulls": 15000
+     },
+     "min": 0,
+     "max": 1
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 28,
+   "type": "timeseries",
+   "title": "Things that must not happen",
+   "description": "Managed pods that the kubelet evicted, and original sizes that could not be put back, in the 5 minutes before each point.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 49,
+    "w": 12,
+    "h": 5
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(increase(reclaim_evictions_total{namespace=~\"$namespace\",policy=~\"$policy\"}[5m]))",
+     "legendFormat": "Evictions"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(increase(reclaim_restore_failures_total{namespace=~\"$namespace\",policy=~\"$policy\"}[5m]))",
+     "legendFormat": "Failed restores"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "lineInterpolation": "linear",
+      "spanNulls": 15000
+     },
+     "min": 0
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Evictions"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#dc3c3d"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Failed restores"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#e76624"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 29,
+   "type": "row",
+   "title": "Application",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 54,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 30,
+   "type": "timeseries",
    "title": "Request latency",
    "description": "Measured by the load generator from the scheduled send time. Demo only.",
    "datasource": {
@@ -1543,7 +2000,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 41,
+    "y": 55,
     "w": 16,
     "h": 8
    },
@@ -1648,7 +2105,7 @@
    }
   },
   {
-   "id": 24,
+   "id": 31,
    "type": "timeseries",
    "title": "Requests",
    "description": "Demo only.",
@@ -1658,7 +2115,7 @@
    },
    "gridPos": {
     "x": 16,
-    "y": 41,
+    "y": 55,
     "w": 8,
     "h": 8
    },
@@ -1739,30 +2196,30 @@
    }
   },
   {
-   "id": 25,
+   "id": 32,
    "type": "row",
    "title": "Overhead and health",
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 49,
+    "y": 63,
     "w": 24,
     "h": 1
    },
    "panels": []
   },
   {
-   "id": 26,
+   "id": 33,
    "type": "timeseries",
    "title": "CPU used by Reclaim",
-   "description": "CPU cores, from the kubelet.",
+   "description": "CPU cores, from the kubelet. Shrinking is used inside the services: the purges, and faulting the memory in again. Limit it with cpuBudgetPercent.",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
    },
    "gridPos": {
     "x": 0,
-    "y": 50,
+    "y": 64,
     "w": 8,
     "h": 8
    },
@@ -1784,6 +2241,15 @@
      },
      "expr": "sum(rate(container_cpu_usage_seconds_total{container=\"operator\",namespace=\"reclaim-system\"}[1m]))",
      "legendFormat": "Operator"
+    },
+    {
+     "refId": "C",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(rate(reclaim_shrink_cpu_seconds_total{namespace=~\"$namespace\",policy=~\"$policy\"}[5m]))",
+     "legendFormat": "Shrinking (estimate)"
     }
    ],
    "options": {
@@ -1838,12 +2304,27 @@
         }
        }
       ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Shrinking (estimate)"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#e24d8b"
+        }
+       }
+      ]
      }
     ]
    }
   },
   {
-   "id": 27,
+   "id": 34,
    "type": "timeseries",
    "title": "Memory used by Reclaim",
    "description": "Working set, from the kubelet.",
@@ -1853,7 +2334,7 @@
    },
    "gridPos": {
     "x": 8,
-    "y": 50,
+    "y": 64,
     "w": 8,
     "h": 8
    },
@@ -1934,7 +2415,7 @@
    }
   },
   {
-   "id": 28,
+   "id": 35,
    "type": "timeseries",
    "title": "Agents that answer",
    "description": "Agents that answered recently, out of all.",
@@ -1944,7 +2425,7 @@
    },
    "gridPos": {
     "x": 16,
-    "y": 50,
+    "y": 64,
     "w": 4,
     "h": 8
    },
@@ -2025,7 +2506,7 @@
    }
   },
   {
-   "id": 29,
+   "id": 36,
    "type": "timeseries",
    "title": "Errors",
    "description": "Per second.",
@@ -2035,7 +2516,7 @@
    },
    "gridPos": {
     "x": 20,
-    "y": 50,
+    "y": 64,
     "w": 4,
     "h": 8
    },

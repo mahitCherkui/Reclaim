@@ -17,6 +17,9 @@ spec:
     spec:
       serviceAccountName: reclaim-operator
       priorityClassName: system-cluster-critical
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -29,9 +32,26 @@ spec:
             - --agent-tls-dir=/etc/reclaim/tls
             - --sync-period={{ .Values.syncPeriod }}
             - --metrics-bind-address=:{{ .Values.metrics.port }}
+            {{- if not (kindIs "invalid" .Values.maxNodeSavingsPercent) }}{{/* Unknown after an upgrade with old values: the default applies. */}}
+            - --max-node-savings-percent={{ .Values.maxNodeSavingsPercent }}
+            {{- end }}
+            {{- if .Values.paused }}
+            - --pause
+            {{- end }}
+            {{- with .Values.nodeSavingsCeilingPercent }}
+            - --node-savings-ceiling-percent={{ . }}
+            - --node-history={{ $.Values.nodeHistory }}
+            {{- end }}
+            {{- with .Values.prometheusURL }}
+            - --prometheus-url={{ . }}
+            {{- end }}
             {{- with .Values.watchNamespace }}
             - --namespace={{ . }}
             {{- end }}
+          {{- if .Values.prometheusCA }}
+          env:
+            - { name: SSL_CERT_DIR, value: /etc/reclaim/ca }
+          {{- end }}
           ports:
             - { name: metrics, containerPort: {{ .Values.metrics.port }} }
             - { name: health, containerPort: 8081 }
@@ -46,7 +66,14 @@ spec:
             capabilities: { drop: [ALL] }
           volumeMounts:
             - { name: tls, mountPath: /etc/reclaim/tls, readOnly: true }
+            {{- if .Values.prometheusCA }}
+            - { name: prometheus-ca, mountPath: /etc/reclaim/ca, readOnly: true }
+            {{- end }}
       volumes:
+        {{- with .Values.prometheusCA }}
+        - name: prometheus-ca
+          configMap: { name: {{ . }} }
+        {{- end }}
         - name: tls
           secret:
             secretName: reclaim-operator-tls
@@ -63,7 +90,30 @@ spec:
       {{- end }}
       {{- with .Values.affinity }}
       affinity: {{- toYaml . | nindent 8 }}
+      {{- else }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: {{- include "reclaim.selector" . | nindent 20 }}
       {{- end }}
+{{- if gt (int .Values.replicas) 1 }}
+---
+# A drain takes one replica at a time. With a single replica a budget would block every drain.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: reclaim-operator
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "reclaim.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {{- include "reclaim.selector" . | nindent 6 }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -82,10 +132,27 @@ kind: ServiceMonitor
 metadata:
   name: reclaim-operator
   namespace: {{ .Release.Namespace }}
-  labels: {{- include "reclaim.labels" . | nindent 4 }}
+  labels:
+    {{- include "reclaim.labels" . | nindent 4 }}
+    {{- with .Values.metrics.labels }}{{ toYaml . | nindent 4 }}{{ end }}
 spec:
   selector:
     matchLabels: {{- include "reclaim.selector" . | nindent 6 }}
   endpoints:
     - port: metrics
+      honorLabels: true # The metrics' own namespace and pod labels name the managed pod.
+{{- end }}
+{{- if .Values.metrics.prometheusRule }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: reclaim-operator
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "reclaim.labels" . | nindent 4 }}
+    {{- with .Values.metrics.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  {{- /* Each release needs its own leader. Without the namespace a healthy one would hide another that has none. */}}
+  {{- .Files.Get "alerts.yaml" | replace `status{name="reclaim-operator.reclaim.dev"}` (printf `status{name="reclaim-operator.reclaim.dev", namespace="%s"}` .Release.Namespace) | nindent 2 }}
 {{- end }}

@@ -1,0 +1,85 @@
+# Prometheus alerts for Reclaim. `make test-alerts` checks that each one fires and stays quiet when it should.
+# deploy/monitoring/alerts.yaml is a copy of this file, made by `make dashboard`.
+groups:
+  - name: reclaim
+    rules:
+      - alert: ReclaimHasNoLeader
+        # Also true when no operator is running at all.
+        expr: absent(leader_election_master_status{name="reclaim-operator.reclaim.dev"} == 1)
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: No Reclaim operator is in charge
+          description: Pods keep their size, but nothing grows them. Urgent for policies with limitPolicy Follow, where a pod cannot use more than it reserved.
+      - alert: ReclaimPodOOMKilled
+        # A new operator counts from zero, and a counter that appears with 1 is no increase for Prometheus.
+        expr: |
+          increase(reclaim_oom_kills_total[10m]) > 0
+          or
+          (reclaim_oom_kills_total > 0 unless reclaim_oom_kills_total offset 10m)
+        labels: { severity: critical }
+        annotations:
+          summary: 'A container managed by {{ $labels.namespace }}/{{ $labels.policy }} was OOM killed, or killed with SIGKILL'
+          description: The operator has restored its original size. Reclaim may not be the cause. If the policy uses Follow, switch to Fixed. Otherwise compare maxMemory with what the service really needs.
+      - alert: ReclaimGrowthBlocked
+        expr: max by (namespace, policy, pod) (reclaim_growth_blocked) == 1
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $labels.namespace }}/{{ $labels.pod }} cannot get the memory it needs'
+          description: Its node has no room, or a quota or webhook refuses the larger request. The policy's status says which. With limitPolicy Fixed the pod still works, but uses memory it did not reserve and may be evicted. Move something off the node, add one, or raise the quota.
+      - alert: ReclaimAgentDown
+        expr: max by (namespace, policy, pod) (reclaim_agent_up) == 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: 'The Reclaim sidecar of {{ $labels.namespace }}/{{ $labels.pod }} does not answer'
+          description: The pod has its original size back and saves nothing. See "Is the library loaded?" in the troubleshooting guide.
+      - alert: ReclaimPossibleLeak
+        expr: max by (namespace, policy, pod) (reclaim_growth_cause{cause="PossibleLeak"}) > 0.95
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $labels.namespace }}/{{ $labels.pod }} holds more and more memory'
+          description: What the application holds even in quiet moments has grown for over an hour. That is a sign of a leak, not proof. A cache that is still filling looks the same. Profile the heap to find out.
+      - alert: ReclaimObjectiveUnknown
+        expr: max by (namespace, policy) (reclaim_guard_state{state="Blind"}) == 1
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: 'The objective of {{ $labels.namespace }}/{{ $labels.policy }} cannot be read'
+          description: Nothing shrinks until it can. Check the query of the policy's guard and that the operator reaches Prometheus.
+      - alert: ReclaimPodEvicted
+        # A new operator counts from zero, and a counter that appears with 1 is no increase for Prometheus.
+        expr: |
+          increase(reclaim_evictions_total{resource="memory"}[10m]) > 0
+          or
+          (reclaim_evictions_total{resource="memory"} > 0 unless reclaim_evictions_total{resource="memory"} offset 10m)
+        labels: { severity: critical }
+        annotations:
+          summary: 'A pod managed by {{ $labels.namespace }}/{{ $labels.policy }} was evicted for lack of memory'
+          description: Its node ran out of memory. Pods that use more than they reserve go first. Lower maxNodeSavingsPercent, or raise the policy's headroom.
+      - alert: ReclaimRestoreFails
+        expr: increase(reclaim_restore_failures_total[15m]) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: 'Pods of {{ $labels.namespace }}/{{ $labels.policy }} cannot get their original size back'
+          description: Usually their node has no room for it. The policy's status names the pods. A pod that is recreated gets its original size.
+      - alert: ReclaimShrinksFail
+        expr: |
+          sum by (namespace, policy) (increase(reclaim_resizes_total{direction="shrink", result!="applied"}[1h])) > 5
+          and
+          sum by (namespace, policy) (increase(reclaim_resizes_total{direction="shrink", result!="applied"}[1h]))
+            > sum by (namespace, policy) (increase(reclaim_resizes_total{direction="shrink"}[1h])) / 2
+        labels: { severity: warning }
+        annotations:
+          summary: 'Most shrinks of {{ $labels.namespace }}/{{ $labels.policy }} fail'
+          description: Harmless, but it saves little. The label result of reclaim_resizes_total says why.
+      - alert: ReclaimReconcileErrors
+        expr: rate(controller_runtime_reconcile_errors_total{controller="reclaimpolicy"}[5m]) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: The Reclaim operator keeps failing
+          description: The errors are in its log. Common causes after an upgrade are missing permissions and a CRD that was not updated. In the second case the policies' condition Ready says CRDOutdated.

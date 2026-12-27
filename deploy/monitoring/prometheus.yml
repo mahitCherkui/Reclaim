@@ -1,5 +1,6 @@
 global:
   scrape_interval: 5s
+rule_files: [alerts.yaml]
 scrape_configs:
   # Any pod with the annotation prometheus.io/scrape: the operator and the load generator.
   - job_name: pods

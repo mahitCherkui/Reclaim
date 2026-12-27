@@ -3,12 +3,38 @@ image:
   repository: reclaim/operator
   tag: dev
   pullPolicy: IfNotPresent
+# Secrets for a private registry, for example [{ name: registry }].
+imagePullSecrets: []
 
-# Replicas of the operator. Only the elected leader acts; more replicas shorten failover.
-replicas: 1
+# Replicas of the operator. Only the elected leader acts. The second takes over if the first fails or its
+# node is drained; without it nothing grows until a new pod runs.
+replicas: 2
+
+# Stop everything: no pod is purged or shrunk any more, whatever its policy says. Pods can still grow back.
+# To give all pods their original size at once, delete the policies.
+paused: false
 
 # How often each pod is sampled. Growth does not wait for this.
 syncPeriod: 5s
+
+# The most memory to free on one node, in percent of what the node can give to pods. It bounds how much
+# is missing if every pod on the node needs its original size at once. Higher saves more, and more pods can be killed or evicted in that case.
+# 0 sets no limit. Otherwise the operator may read nodes. Each release counts only its own pods: if several
+# releases watch one namespace each, divide the percentage between them.
+maxNodeSavingsPercent: 15
+
+# Once a node was watched for nodeHistory, replace that limit by what its pods were never seen to use at the
+# same time, up to this percentage. More pods fit if services burst independently. A joint burst that did
+# not happen within nodeHistory can still overfill the node. 0 keeps the limit fixed.
+nodeSavingsCeilingPercent: 0
+nodeHistory: 24h
+
+# Prometheus server that answers the queries of policies with a guard. Whoever may create policies can then run
+# any query on it and learn single numbers from the answers.
+prometheusURL: ""
+# A ConfigMap in the release's namespace whose keys ending in .crt are certificate authorities, for an https address
+# with a private one. Public authorities are known already.
+prometheusCA: ""
 
 # Watch a single namespace instead of the whole cluster. RBAC is narrowed to match.
 watchNamespace: ""
@@ -20,7 +46,8 @@ agentTLS:
   # operator's needs the common name reclaim-operator.
   generate: true
   validityDays: 3650
-  # Namespaces that run agents. The secret reclaim-agent-tls is created in each. They must exist.
+  # Namespaces that run agents. The secret reclaim-agent-tls is created in each. They must exist. The secrets stay
+  # when a namespace is removed here or the chart is uninstalled, because injected pods cannot start without them.
   agentNamespaces: [default]
 
 resources:
@@ -31,7 +58,14 @@ metrics:
   port: 8080
   # Create a ServiceMonitor for the Prometheus operator.
   serviceMonitor: false
+  # Create a PrometheusRule with the alerts in alerts.yaml, for the Prometheus operator. With plain
+  # Prometheus, load that file with rule_files.
+  prometheusRule: false
+  # Labels for both. Many Prometheus installations pick up only objects with a certain label,
+  # for example { release: prometheus }.
+  labels: {}
 
 nodeSelector: {}
 tolerations: []
+# Replaces the default, which prefers a different node for each replica.
 affinity: {}

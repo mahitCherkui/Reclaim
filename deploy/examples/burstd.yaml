@@ -20,20 +20,20 @@ spec:
         fsGroup: 65532
         seccompProfile: { type: RuntimeDefault }
       initContainers:
-        # (reclaim) Copies libreclaim.so to the shared volume.
+        # (reclaim) Copies libreclaim.so to a volume that the service can only read.
         - name: reclaim-install
           image: reclaim/agentd:dev
           imagePullPolicy: IfNotPresent
-          args: [install, /run/reclaim]
+          args: [install, /opt/reclaim]
           resources: &small
-            requests: { cpu: 10m, memory: 32Mi }
+            requests: { cpu: 10m, memory: 16Mi }
             limits: { memory: 32Mi }
           securityContext: &locked
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
           volumeMounts:
-            - { name: reclaim, mountPath: /run/reclaim }
+            - { name: reclaim-lib, mountPath: /opt/reclaim }
         # (reclaim) The sidecar. restartPolicy: Always makes it a native sidecar.
         - name: reclaim-agent
           image: reclaim/agentd:dev
@@ -55,7 +55,7 @@ spec:
           env:
             - { name: BURSTD_LIVE_MB, value: "64" }
             # (reclaim)
-            - { name: LD_PRELOAD, value: /run/reclaim/libreclaim.so }
+            - { name: LD_PRELOAD, value: /opt/reclaim/libreclaim.so }
           ports:
             - { name: http, containerPort: 8080 }
           readinessProbe:
@@ -69,8 +69,11 @@ spec:
           securityContext: *locked
           volumeMounts:
             - { name: reclaim, mountPath: /run/reclaim }
+            - { name: reclaim-lib, mountPath: /opt/reclaim, readOnly: true }
       volumes:
         - name: reclaim
+          emptyDir: {}
+        - name: reclaim-lib
           emptyDir: {}
         - name: reclaim-tls
           secret: { secretName: reclaim-agent-tls }

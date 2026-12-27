@@ -96,6 +96,21 @@ line("Resize duration", 0, 8, quantiles(f"reclaim_resize_duration_seconds_bucket
 line("Purge duration", 8, 8, quantiles(f"reclaim_purge_duration_seconds_bucket{{{SEL}}}"), "s", "Time jemalloc spent purging.")
 line("Emergency growth", 16, 8, quantiles(f"reclaim_grow_patch_seconds_bucket{{{SEL}}}"), "s", "From the agent's pressure event until the API server accepted the growth.")
 y += 8
+row("Why it does what it does")
+line("Needed and planned for", 0, 8, [("Needed", f"sum(reclaim_container_needed_bytes{{{POD}}})", ORANGE), ("Planned request", f"sum(reclaim_container_target_bytes{{{POD}}})", BLUE)],
+     "bytes", "What a purge could not free, and the request the policy calls for. `reclaimctl explain` prints the reason for each pod's last change.", step=True)
+line("Bursts predicted", 8, 4, [("In time", f'sum(increase(reclaim_predictions_total{{{SEL},result="right"}}[$__range]))', GOOD),
+     ("Wrong", f'sum(increase(reclaim_predictions_total{{{SEL},result="wrong"}}[$__range]))', BAD)], "none", "Strategy Learned only, over the time range before each point. Mostly wrong predictions are no longer acted on.")
+line("Held in broken-up pages", 12, 6, [("Fragmentation", f"sum(reclaim_container_fragmentation_bytes{{{POD}}})", MAGENTA)], "bytes",
+     "Memory in pages that hold at least one allocation, beyond the allocations. A purge cannot free it.")
+line("Reasons for growing memory", 18, 6, [("{{pod}}: {{cause}}", f'reclaim_growth_cause{{{POD},cause!~"Steady|Learning"}}')], "percentunit",
+     "Strength of the evidence, not proof. PossibleLeak means that memory held in quiet moments keeps growing.", max=1)
+y += 8
+line("Objectives not met", 0, 12, [("{{policy}}: {{state}}", f'reclaim_guard_state{{{SEL},state!="Closed"}} == 1')], "none",
+     "Policies with a guard. Open: the objective was missed. Blind: it cannot be read. Nothing shrinks in either case.", h=5, max=1)
+line("Things that must not happen", 12, 12, [("Evictions", f"sum(increase(reclaim_evictions_total{{{SEL}}}[5m]))", BAD), ("Failed restores", f"sum(increase(reclaim_restore_failures_total{{{SEL}}}[5m]))", ORANGE)],
+     "none", "Managed pods that the kubelet evicted, and original sizes that could not be put back, in the 5 minutes before each point.", h=5)
+y += 5
 row("Application")
 line("Request latency", 0, 16, quantiles('loadgen_request_duration_seconds_bucket{kind="work"}'), "s", "Measured by the load generator from the scheduled send time. Demo only.")
 line("Requests", 16, 8, [("Per second", 'sum(rate(loadgen_request_duration_seconds_count{kind="work"}[$__rate_interval]))', BLUE),
@@ -104,7 +119,9 @@ y += 8
 row("Overhead and health")
 CPU = 'rate(container_cpu_usage_seconds_total{container="%s"%s}[1m])'
 line("CPU used by Reclaim", 0, 8, [("Sidecars", "sum(" + CPU % ("reclaim-agent", ',namespace=~"$namespace"') + ")", BLUE),
-     ("Operator", "sum(" + CPU % ("operator", ',namespace="reclaim-system"') + ")", ORANGE)], "none", "CPU cores, from the kubelet.")
+     ("Operator", "sum(" + CPU % ("operator", ',namespace="reclaim-system"') + ")", ORANGE),
+     ("Shrinking (estimate)", f"sum(rate(reclaim_shrink_cpu_seconds_total{{{SEL}}}[5m]))", MAGENTA)], "none",
+     "CPU cores, from the kubelet. Shrinking is used inside the services: the purges, and faulting the memory in again. Limit it with cpuBudgetPercent.")
 line("Memory used by Reclaim", 8, 8, [("Sidecars", 'sum(container_memory_working_set_bytes{container="reclaim-agent",namespace=~"$namespace"})', BLUE),
      ("Operator", 'sum(container_memory_working_set_bytes{container="operator",namespace="reclaim-system"})', ORANGE)], "bytes", "Working set, from the kubelet.")
 line("Agents that answer", 16, 4, [("Answering", f"sum(reclaim_agent_up{{{SEL}}})", GOOD), ("All", f"count(reclaim_agent_up{{{SEL}}})", GRAY)], "none", "Agents that answered recently, out of all.")

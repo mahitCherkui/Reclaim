@@ -34,6 +34,9 @@ rules:
   - apiGroups: [autoscaling.k8s.io]
     resources: [verticalpodautoscalers]
     verbs: [list]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: {{ ternary "RoleBinding" "ClusterRoleBinding" $scoped }}
@@ -85,3 +88,31 @@ subjects:
   - kind: ServiceAccount
     name: reclaim-operator
     namespace: {{ .Release.Namespace }}
+{{- if ne (toString .Values.maxNodeSavingsPercent) "0" }}
+---
+# Nodes belong to no namespace, so this is a ClusterRole even with watchNamespace. Several releases may each
+# watch a namespace, so its name says whose it is.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: reclaim-operator-nodes-{{ .Release.Namespace }}
+  labels: {{- include "reclaim.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: reclaim-operator-nodes-{{ .Release.Namespace }}
+  labels: {{- include "reclaim.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: reclaim-operator-nodes-{{ .Release.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: reclaim-operator
+    namespace: {{ .Release.Namespace }}
+{{- end }}
