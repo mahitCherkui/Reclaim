@@ -42,7 +42,7 @@ EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/burstd"]
 
 # Built on an older distribution, so the library loads into images with glibc 2.35 or newer.
-FROM ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f AS libreclaim-build
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS libreclaim-build
 RUN apt-get update && apt-get install -y --no-install-recommends g++-12 cmake ninja-build \
     && rm -rf /var/lib/apt/lists/*
 COPY cpp /src/cpp
