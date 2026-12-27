@@ -1,4 +1,4 @@
-// reclaimctl talks to one agent directly, for troubleshooting.
+// reclaimctl attaches Reclaim to manifests, shows what the policies of a cluster do, and talks to single agents for troubleshooting.
 package main
 
 import (
@@ -16,7 +16,21 @@ import (
 	"github.com/mahitCherkui/reclaim/operator/internal/agent"
 )
 
-const usage = `usage: reclaimctl [-addr host:port] [-tls-dir dir] <command>
+const usage = `usage: reclaimctl [flags] <command>
+
+On a manifest, without a cluster:
+
+  inject -image IMAGE [-f FILE] [-container NAME] [-name WORKLOAD] [-port PORT]
+                       add the library and the sidecar; reads standard input without -f, writes standard output
+
+  simulate [flags]     replay a workload and compare policies in a model; -h lists the flags
+
+Through the Kubernetes API, with your kubeconfig (-kubeconfig, -context, -n namespace, -A for all):
+
+  status               each pod's size, what is saved, or in Observe mode could be, and why it waits
+  explain [POD]        the last decision about each pod and the evidence for it
+
+Directly to one agent (-addr host:port, -tls-dir dir):
 
   stats                print one reading
   purge                return unused allocator pages to the kernel
@@ -29,10 +43,32 @@ func mib(v int64) string { return fmt.Sprintf("%.1f MiB", float64(v)/(1<<20)) }
 func run() error {
 	addr := flag.String("addr", "127.0.0.1:9443", "agent address")
 	tlsDir := flag.String("tls-dir", "", "directory with ca.crt, tls.crt and tls.key; empty means no TLS")
+	namespace := flag.String("n", "default", "namespace, for status and explain")
+	kubeContext := flag.String("context", "", "kubeconfig context, for status and explain")
+	all := flag.Bool("A", false, "every namespace, for status and explain")
 	flag.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	if flag.Arg(0) == "inject" {
+		return inject(flag.Args()[1:], os.Stdin, os.Stdout, os.Stderr)
+	}
+	if flag.Arg(0) == "simulate" {
+		return simulate(ctx, flag.Args()[1:], os.Stdout)
+	}
+	if flag.Arg(0) == "status" || flag.Arg(0) == "explain" {
+		if *all {
+			*namespace = ""
+		}
+		policies, err := readPolicies(ctx, *kubeContext, *namespace)
+		if err != nil {
+			return err
+		}
+		if flag.Arg(0) == "explain" {
+			return printExplain(os.Stdout, policies, flag.Arg(1), time.Now())
+		}
+		return printStatus(os.Stdout, policies, time.Now())
+	}
 	c, err := agent.NewDialer(*tlsDir)(*addr)
 	if err != nil {
 		return err
@@ -80,7 +116,7 @@ func run() error {
 }
 
 func main() {
-	if err := run(); err != nil {
+	if err := run(); err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, "reclaimctl:", err)
 		os.Exit(1)
 	}
