@@ -1,4 +1,5 @@
 """Shared helpers for experiments. Standard library only."""
+import hashlib
 import json
 import os
 import pathlib
@@ -47,12 +48,25 @@ def http(method, url, body=None, content_type="application/json", timeout=30):
         return status, raw.decode(errors="replace")
 
 
+def source_hash():
+    """Identifies the code that was measured, also when it is not committed: a hash over every source file of the product
+    and the load generator, by name and content. Documentation and the benchmarks themselves are left out."""
+    parts = ["cpp", "operator", "loadgen", "proto", "deploy/docker", "deploy/helm"]
+    files = sorted(set(sh("git", "-C", ROOT, "ls-files", "-co", "--exclude-standard", "--", *parts).splitlines()))
+    total = hashlib.sha256()
+    for name in files:
+        if (ROOT / name).is_file():
+            total.update(f"{name}\0{hashlib.sha256((ROOT / name).read_bytes()).hexdigest()}\n".encode())
+    return total.hexdigest()
+
+
 def environment():
     """Hardware and versions, saved next to every raw result."""
     info = json.loads(sh("docker", "info", "--format", "{{json .}}"))
     env = {
         "date": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "git_commit": sh("git", "-C", ROOT, "rev-parse", "HEAD"),
+        "source_sha256": source_hash(),
         "git_dirty": bool(sh("git", "-C", ROOT, "status", "--porcelain", "--", ":!results")),
         "host": f"{platform.system()} {platform.machine()}",
         "vm_kernel": info["KernelVersion"],
@@ -67,7 +81,22 @@ def environment():
     return env
 
 
+def asleep_s():
+    """Seconds this computer has spent asleep since it booted."""
+    if platform.system() == "Darwin":
+        return time.clock_gettime(time.CLOCK_MONOTONIC_RAW) - time.clock_gettime(time.CLOCK_UPTIME_RAW)
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+ASLEEP_AT_START = asleep_s()
+
+
 def save(name, payload):
+    """Writes a result, unless the computer slept since the script started: a pause of the whole
+    cluster looks like slow requests and lost leases."""
+    slept = asleep_s() - ASLEEP_AT_START
+    if slept > 1:
+        raise RuntimeError(f"{name} not written: the computer slept for {slept:.0f} s during the run")
     RESULTS.mkdir(exist_ok=True)
     path = RESULTS / name
     path.write_text(json.dumps(payload, separators=(",", ":")) + "\n")

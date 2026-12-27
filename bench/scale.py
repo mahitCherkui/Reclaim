@@ -51,9 +51,12 @@ def main():
             grown = lambda name, **l: total(after, name, **l) - total(before, name, **l)
             q = lambda metric, x, **l: quantile(before, after, metric, x, **l)
             status = json.loads(kubectl("-n", NS, "get", "pods", "-l", "app=many", "-o", "json"))["items"]
+            # As in the endurance report: a shrink that the operator called off is not a failed resize.
+            stopped = sum(grown("reclaim_resizes_total", direction="shrink", result=r) for r in ("UsageAboveTarget", "PurgeFailed", "AgentUnreachable"))
             step = dict(pods=n, managed=total(after, "reclaim_agent_up", policy="many"), seconds=seconds, bursts=len(results), failed_bursts=sum(not r[0] for r in results),
                         shrinks=grown("reclaim_resizes_total", direction="shrink", result="applied"), grows=grown("reclaim_resizes_total", direction="grow", result="applied"),
-                        failed_resizes=sum(v - before.get(k, 0) for k, v in after.items() if k[0] == "reclaim_resizes_total" and ("result", "applied") not in k[1]),
+                        stopped_before_resizing=stopped,
+                        failed_resizes=sum(v - before.get(k, 0) for k, v in after.items() if k[0] == "reclaim_resizes_total" and ("result", "applied") not in k[1]) - stopped,
                         reconciles_per_s=grown("controller_runtime_reconcile_total", controller="reclaimpolicy") / seconds,
                         reconcile_s={str(x): q("controller_runtime_reconcile_time_seconds", x, controller="reclaimpolicy") for x in (.5, .99)},
                         grow_patch_s={str(x): q("reclaim_grow_patch_seconds", x) for x in (.5, .99)},

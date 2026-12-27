@@ -38,6 +38,7 @@ def main():
             results = {}
             for (n, l), v in after.items():
                 d = dict(l)
+                v -= before.get((n, l), 0)  # The operator may have counted for an earlier run.
                 if n == "reclaim_resizes_total" and d["policy"] == g and v:
                     results[f"{d['direction']}:{d['result']}"] = v
             q = lambda metric, x, **l: quantile(before, after, metric, x, policy=g, **l)

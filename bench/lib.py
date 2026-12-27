@@ -1,4 +1,5 @@
 """Shared parts of the benchmarks: deploying a workload under one arm, sampling, traffic."""
+import calendar
 import json
 import pathlib
 import re
@@ -14,7 +15,7 @@ NS, PORT = "reclaim-bench", 18920
 API = f"http://127.0.0.1:{PORT}"
 PODS = f"{API}/api/v1/namespaces/{NS}/pods"
 TUNED = "background_thread:true,dirty_decay_ms:1000"
-MAX_MB, SIDECAR_MB = 768, 32
+MAX_MB, SIDECAR_MB, SIDECAR_LIMIT_MB = 768, 16, 32
 # Timings are compressed so many cycles fit into minutes, and traffic is compressed with them.
 POLICY = {"minMemory": "128Mi", "maxMemory": f"{MAX_MB}Mi", "window": "15s", "cooldown": "10s",
           "resizeTimeout": "20s", "agentTimeout": "20s"}
@@ -59,15 +60,15 @@ def workload(name, reclaim, malloc_conf="", live_mb=64, max_mb=MAX_MB, labels=No
     spec = {"terminationGracePeriodSeconds": 0, "enableServiceLinks": False,
             "securityContext": {"runAsUser": 65532, "runAsGroup": 65532, "fsGroup": 65532}, "containers": [main]}
     if reclaim:
-        shared = {"name": "reclaim", "mountPath": "/run/reclaim"}
-        agent = {"image": "reclaim/agentd:dev", "imagePullPolicy": "IfNotPresent", "resources": resources(SIDECAR_MB, cpu="10m")}
+        shared, library = {"name": "reclaim", "mountPath": "/run/reclaim"}, {"name": "reclaim-lib", "mountPath": "/opt/reclaim"}
+        agent = {"image": "reclaim/agentd:dev", "imagePullPolicy": "IfNotPresent", "resources": resources(SIDECAR_MB, SIDECAR_LIMIT_MB, cpu="10m")}
         spec["initContainers"] = [
-            {**agent, "name": "reclaim-install", "args": ["install", "/run/reclaim"], "volumeMounts": [shared]},
+            {**agent, "name": "reclaim-install", "args": ["install", "/opt/reclaim"], "volumeMounts": [library]},
             {**agent, "name": "reclaim-agent", "restartPolicy": "Always", "env": [{"name": "RECLAIM_TLS_DIR", "value": "/tls"}],
              "volumeMounts": [shared, {"name": "tls", "mountPath": "/tls"}]}]
-        spec["volumes"] = [{"name": "reclaim", "emptyDir": {}}, {"name": "tls", "secret": {"secretName": "reclaim-agent-tls"}}]
-        main["env"] = main["env"] + [{"name": "LD_PRELOAD", "value": "/run/reclaim/libreclaim.so"}]
-        main["volumeMounts"] = [shared]
+        spec["volumes"] = [{"name": "reclaim", "emptyDir": {}}, {"name": "reclaim-lib", "emptyDir": {}}, {"name": "tls", "secret": {"secretName": "reclaim-agent-tls"}}]
+        main["env"] = main["env"] + [{"name": "LD_PRELOAD", "value": "/opt/reclaim/libreclaim.so"}]
+        main["volumeMounts"] = [shared, {**library, "readOnly": True}]
     return [{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": name},
              "spec": {"replicas": 1, "selector": {"matchLabels": {"app": name}}, "template": {"metadata": {"labels": labels}, "spec": spec}}},
             {"apiVersion": "v1", "kind": "Service", "metadata": {"name": name}, "spec": {"selector": {"app": name}, "ports": [{"port": 8080}]}}]
@@ -119,6 +120,7 @@ class Sampler(threading.Thread):
     def __init__(self, period=1.0):
         super().__init__(daemon=True)
         self.period, self.stopped, self.series, self.start_at = period, threading.Event(), {}, time.monotonic()
+        self.wall = time.time() - self.start_at  # wall-clock time minus monotonic time
         self.oom = {}  # name -> OOM kills seen
 
     def run(self):
@@ -146,6 +148,22 @@ class Sampler(threading.Thread):
         return self.series
 
 
+def load_started(name):
+    """Wall-clock time at which the load generator started, to the second."""
+    at = kubectl("-n", NS, "get", "pod", f"{name}-load", "-o", "jsonpath={.status.containerStatuses[0].state.terminated.startedAt}")
+    return calendar.timegm(time.strptime(at, "%Y-%m-%dT%H:%M:%SZ"))
+
+
+def shortfall(used, series, offset, side):
+    """How often, and by how many MiB on average over the run, the app used more than its request.
+    `used` is [(s, MiB)], `offset` what to add to its times to get those of `series`. Good to about a second."""
+    gaps = []
+    for at, mib_used, *_ in used:
+        request = next((s[1] for s in reversed(series) if s[0] <= at + offset), series[0][1]) - side
+        gaps.append(max(0.0, mib_used - request))
+    return {"share": sum(g > 0 for g in gaps) / len(gaps), "mean_mib": sum(gaps) / len(gaps)}
+
+
 def average(series, column=1):
     """Time-weighted mean of a step function sampled at (t, value, ...)."""
     total = sum((b[0] - a[0]) * a[column] for a, b in zip(series, series[1:]))
@@ -157,11 +175,24 @@ def pod_of(name):
 
 
 def cgroup(pod, container="app"):
-    """CPU seconds and memory events of a container since it started."""
-    out = kubectl("-n", NS, "exec", pod, "-c", container, "--", "cat", "/sys/fs/cgroup/cpu.stat", "/sys/fs/cgroup/memory.stat",
-                  "/sys/fs/cgroup/memory.events")
+    """CPU seconds, memory now and memory events of a container since it started, and the CPU seconds of
+    libreclaim's thread in it. Read from the node: `kubectl exec` would start a process inside the
+    container and charge it about 4 ms of CPU."""
+    status = json.loads(kubectl("-n", NS, "get", "pod", pod, "-o", "json"))["status"]
+    cid = next(c["containerID"] for c in status["containerStatuses"] + status.get("initContainerStatuses", []) if c["name"] == container)
+    out = sh("docker", "exec", "reclaim-control-plane", "sh", "-c", 'cd "$(find /sys/fs/cgroup/kubelet.slice -type d -name "*$0*" | head -1)" && '
+             'cat cpu.stat memory.stat memory.events && echo current $(cat memory.current); for p in $(cat cgroup.procs); do for t in /proc/$p/task/*; do '
+             'if [ "$(cat $t/comm 2>/dev/null)" = libreclaim ]; then echo library $(cut -d" " -f1 $t/schedstat); fi; done; done', cid.split("//")[1])
     v = {m[1]: int(m[2]) for m in re.finditer(r"^(\w+) (\d+)$", out, re.M)}
-    return {"cpu_s": v["usage_usec"] / 1e6, "minor_faults": v["pgfault"] - v["pgmajfault"], "major_faults": v["pgmajfault"], "oom_kills": v["oom_kill"]}
+    return {"cpu_s": v["usage_usec"] / 1e6, "minor_faults": v["pgfault"] - v["pgmajfault"], "major_faults": v["pgmajfault"], "oom_kills": v["oom_kill"], "memory": v["current"],
+            "library_cpu_s": v.get("library", 0) / 1e9}
+
+
+def outside_cores():
+    """CPU cores that programs outside the container VM are using, or None on Linux, where there is no VM."""
+    if sys.platform != "darwin":
+        return None
+    return sum(float(line.split(None, 1)[0]) for line in sh("ps", "-Ao", "pcpu=,comm=").splitlines() if "VirtualMachine" not in line) / 100
 
 
 def operator_metrics():
@@ -182,6 +213,9 @@ def total(metrics, name, **labels):
 
 def quantile(before, after, name, q, **labels):
     """Quantile of a histogram's growth between two readings, by linear interpolation as in Prometheus."""
+    # Linux derives this time from the clock, so a clock correction moves it a little without a restart.
+    if total(after, "process_start_time_seconds") - total(before, "process_start_time_seconds") > 5:
+        raise RuntimeError("the operator restarted during the run, so its counters started again")
     bounds = {}
     for (n, l), v in after.items():
         if n == name + "_bucket" and {(k, x) for k, x in labels.items()} <= l:

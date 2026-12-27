@@ -65,6 +65,7 @@ def main():
         pods = {name: pod_of(name) for name in names}
         sampler = Sampler()
         sampler.start()
+        before = operator_metrics()
         used, stop, t0 = {n: [] for n in names}, threading.Event(), time.monotonic()
 
         def watch(name):
@@ -93,7 +94,8 @@ def main():
                              markers=int(next(x[1] for x in lines if x[0] == "markers")), restarts=series[name][-1][2], oom_kills=cost["oom_kills"],
                              bursts=[{"rps": float(x[2]), "p99_ms": float(x[7])} for x in lines if x[0] == "burst"],
                              small=[{"test": x[1], "rps": float(x[2]), "p50_ms": float(x[5]), "p99_ms": float(x[7])} for x in lines if x[0] == "small"],
-                             shrinks=total(after, "reclaim_resizes_total", policy=name, direction="shrink", result="applied"), cpu_s=cost["cpu_s"],
+                             shrinks=total(after, "reclaim_resizes_total", policy=name, direction="shrink", result="applied")
+                             - total(before, "reclaim_resizes_total", policy=name, direction="shrink", result="applied"), cpu_s=cost["cpu_s"],
                              used=[(round(x), round(y)) for x, y in used[name]]))
     save(a.out, {"environment": env, "parameters": {"image": IMAGE, "seconds": a.seconds, "reps": a.reps}, "runs": runs, "speed": alone})
     for arm in ARMS:
